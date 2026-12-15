@@ -1,0 +1,7 @@
+# 本地开发面板 bundle patch：一条行注册 host + client 双面插件。
+# host 侧提供 /api/local-server-panel/* 的项目、凭证、端口扫描与停止接口，
+# client 侧注册侧栏入口与主面板。
+- insert:
+    - id: local-server-panel
+      name: '@local/local-server-panel'
+      config: {}
