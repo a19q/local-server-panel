@@ -318,7 +318,7 @@ export function apply(ctx, config = {}) {
       throw new CredentialError('unknown_credential', 'No credential is stored for this host')
     }
     try {
-      const result = await testCredentialToken(host, resolved.token)
+      const result = await testCredentialToken(host, resolved.token, resolved.source)
       return { ...result, source: resolved.source }
     } catch (error) {
       if (error instanceof DeploymentError) {
@@ -407,7 +407,8 @@ export function apply(ctx, config = {}) {
       const projectId = searchParamsOf(request).get('id') || ''
       const project = store.projectById(projectId)
       if (!project) throw new DeploymentError('unknown_project', 'Project not found')
-      const info = await store.fetchBranches(project, forceRequested(request), store.tokenFor(project))
+      const auth = store.authFor(project)
+      const info = await store.fetchBranches(project, forceRequested(request), auth.token, auth.credential)
       sendJson(response, 200, info)
       return
     }

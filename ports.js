@@ -14,6 +14,7 @@
 import { execFile } from 'node:child_process'
 import http from 'node:http'
 import https from 'node:https'
+import os from 'node:os'
 import { promisify } from 'node:util'
 
 const execFileAsync = promisify(execFile)
@@ -47,6 +48,9 @@ export function createPortScanner(options = {}) {
   const probeTtlMs = Number.isFinite(options.probeTtlMs) ? options.probeTtlMs : PROBE_CACHE_TTL_MS
   const exec = typeof options.exec === 'function' ? options.exec : execText
   const probe = typeof options.probe === 'function' ? options.probe : probePort
+  const networkInterfaces = typeof options.networkInterfaces === 'function'
+    ? options.networkInterfaces
+    : os.networkInterfaces
   // 这些状态等价于旧 index.js 中 apply() 闭包内的缓存；一个插件实例一个扫描器。
   const probeCache = new Map()
   const state = { socketTool: null }
@@ -56,7 +60,7 @@ export function createPortScanner(options = {}) {
   async function list(force) {
     if (!force && cache !== null && Date.now() - cache.at < ttlMs) return cache.payload
     if (pending !== null) return pending
-    pending = scan(force === true, { exec, probe, probeTtlMs, state, probeCache })
+    pending = scan(force === true, { exec, probe, probeTtlMs, state, probeCache, networkInterfaces })
       .then((payload) => {
         cache = { at: Date.now(), payload }
         return payload
@@ -78,11 +82,92 @@ export function createPortScanner(options = {}) {
 // 扫描
 // ---------------------------------------------------------------------------
 
+/**
+ * 把监听地址展开成本机真实可访问的主机名/IP。
+ *
+ * 通配监听（0.0.0.0 / ::）展开为环回地址和非 internal 网卡地址；
+ * `::` 默认按双栈处理，同时展开 IPv4 与 IPv6。具体绑定地址保持原样，
+ * IPv6 主机在拼接 URL 时用方括号包裹。
+ */
+export function serviceHosts(addresses, interfaces = os.networkInterfaces()) {
+  const raw = Array.isArray(addresses) ? addresses : []
+  const wildcardV4 = raw.includes('0.0.0.0') || raw.includes('*')
+  const wildcardV6 = raw.includes('::')
+  // IPv6 通配监听通常为双栈，同时接受 IPv4 连接。
+  const anyV4 = wildcardV4 || wildcardV6
+  const externalV4 = []
+  const externalV6 = []
+  if (interfaces && typeof interfaces === 'object') {
+    for (const entries of Object.values(interfaces)) {
+      if (!Array.isArray(entries)) continue
+      for (const entry of entries) {
+        if (!entry || entry.internal) continue
+        const address = typeof entry.address === 'string' ? entry.address.trim() : ''
+        if (!address || address === '0.0.0.0' || address === '::') continue
+        const isV4 = entry.family === 'IPv4' || entry.family === 4
+        const isV6 = entry.family === 'IPv6' || entry.family === 6
+        if (isV4) {
+          if (!externalV4.includes(address)) externalV4.push(address)
+        } else if (isV6 && !address.toLowerCase().startsWith('fe80:')) {
+          if (!externalV6.includes(address)) externalV6.push(address)
+        }
+      }
+    }
+  }
+
+  const hosts = []
+  const add = (host) => {
+    if (host && !hosts.includes(host)) hosts.push(host)
+  }
+  if (anyV4 || raw.includes('127.0.0.1')) add('127.0.0.1')
+  if (wildcardV6 || raw.includes('::1')) add('::1')
+  if (anyV4) for (const host of externalV4) add(host)
+  if (wildcardV6) for (const host of externalV6) add(host)
+  for (const address of raw) {
+    if (address === '*' || address === '0.0.0.0' || address === '::' || address === '127.0.0.1' || address === '::1') continue
+    add(address)
+  }
+  return hosts
+}
+
+function formatHostForUrl(host) {
+  return host.includes(':') && !host.startsWith('[') ? `[${host}]` : host
+}
+
+/** URL 展示主机：包含环回地址时补上 localhost 入口，同时保留所有真实绑定地址。 */
+function serviceUrlHosts(hosts) {
+  const list = Array.isArray(hosts) ? hosts : []
+  const loopback = list.some((host) => host === '127.0.0.1' || host === '::1' || host === 'localhost')
+  if (!loopback) return list
+  const result = ['localhost']
+  for (const host of list) {
+    if (!result.includes(host)) result.push(host)
+  }
+  return result
+}
+
+/** 探测目标：通配监听只探测对应协议的环回地址，避免对每个网卡地址重复请求。 */
+function probeTargets(addresses) {
+  const targets = []
+  const add = (host) => {
+    if (host && !targets.includes(host)) targets.push(host)
+  }
+  for (const address of Array.isArray(addresses) ? addresses : []) {
+    if (address === '0.0.0.0' || address === '*') add('127.0.0.1')
+    else if (address === '::') add('::1')
+    else add(address)
+  }
+  return targets.length > 0 ? targets : ['127.0.0.1']
+}
+
 async function scan(force, deps) {
   const sockets = await listSockets(deps.exec, deps.state)
   if (sockets === null) {
     throw httpError(503, 'E_NO_TOOL', '无法枚举本地监听端口：lsof 与 ss 都不可用')
   }
+  const interfaces = typeof deps.networkInterfaces === 'function'
+    ? deps.networkInterfaces()
+    : os.networkInterfaces()
 
   const groups = new Map()
   for (const socket of sockets) {
@@ -110,14 +195,21 @@ async function scan(force, deps) {
     const pid = [...group.pids][0] ?? null
     const info = pid === null ? undefined : processInfo.get(pid)
     const processName = basename(commandOf(info))
-    const httpInfo = NON_HTTP_PROCESS.test(processName)
-      ? null
-      : await cachedProbe(group.port, force === true, deps.probeCache, deps.probeTtlMs, deps.probe)
     const addresses = [...group.addresses].sort()
     const exposed = addresses.some((addr) => addr === '0.0.0.0' || addr === '::')
+    const hosts = serviceHosts(addresses, interfaces)
+    const targets = probeTargets(addresses)
+    const httpInfo = NON_HTTP_PROCESS.test(processName)
+      ? null
+      : await cachedProbe(group.port, targets, force === true, deps.probeCache, deps.probeTtlMs, deps.probe)
+    const urlHosts = serviceUrlHosts(hosts)
+    const urls = httpInfo === null
+      ? []
+      : urlHosts.map((host) => `${httpInfo.scheme}://${formatHostForUrl(host)}:${group.port}/`)
     return {
       port: group.port,
       addresses,
+      hosts,
       scope: exposed ? 'all' : 'local',
       pid,
       process: processName || (info === undefined ? '' : 'unknown'),
@@ -130,7 +222,9 @@ async function scan(force, deps) {
       http: httpInfo,
       // 唯一的判定：拿到 HTTP 应答才算 Web，其余一律不是；不做进一步分类。
       web: httpInfo !== null,
-      url: httpInfo === null ? null : `${httpInfo.scheme}://localhost:${group.port}`,
+      // 旧字段保留为首个可用地址；完整地址列表在 urls 中。
+      url: urls[0] ?? null,
+      urls,
       docker: docker.get(group.port) ?? null,
     }
   })
@@ -174,11 +268,14 @@ function parseLsof(output) {
     if (match === null) continue
     const socket = splitSocket(match[6])
     if (socket === null) continue
+    const family = match[5]
+    // macOS 的 lsof 对 IPv6 通配监听同样输出 *:port，需要按 TYPE 还原成 ::。
+    const addr = socket.addr === '*' && family === 'IPv6' ? '::' : socket.addr
     rows.push({
       pid: Number(match[2]),
       user: match[3],
-      family: match[5],
-      addr: socket.addr,
+      family,
+      addr,
       port: socket.port,
     })
   }
@@ -280,15 +377,21 @@ async function dockerPublish(exec = execText) {
 // HTTP 探测
 // ---------------------------------------------------------------------------
 
-async function cachedProbe(port, force, cache, ttlMs, probe) {
-  const hit = cache.get(port)
+async function cachedProbe(port, hosts, force, cache, ttlMs, probe) {
+  const targets = Array.isArray(hosts) && hosts.length > 0 ? hosts : ['127.0.0.1']
+  const key = `${port}|${targets.join(',')}`
+  const hit = cache.get(key)
   if (!force && hit !== undefined && Date.now() - hit.at < ttlMs) return hit.value
-  const value = (await probe(port, false)) ?? (await probe(port, true))
-  cache.set(port, { at: Date.now(), value })
+  let value = null
+  for (const host of targets) {
+    value = (await probe(port, false, host)) ?? (await probe(port, true, host))
+    if (value !== null && value !== undefined) break
+  }
+  cache.set(key, { at: Date.now(), value })
   return value
 }
 
-function probePort(port, secure) {
+function probePort(port, secure, host = '127.0.0.1') {
   return new Promise((resolve) => {
     let settled = false
     const finish = (value) => {
@@ -302,7 +405,7 @@ function probePort(port, secure) {
     try {
       request = transport.request(
         {
-          host: '127.0.0.1',
+          host,
           port,
           path: '/',
           method: 'GET',
@@ -630,6 +733,8 @@ function httpError(status, code, message) {
 
 export const __internals = {
   scan,
+  serviceHosts,
+  formatHostForUrl,
   listSockets,
   parseLsof,
   parseSs,

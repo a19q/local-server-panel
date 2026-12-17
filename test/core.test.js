@@ -15,6 +15,7 @@ import {
   inspectLocal,
   matchTagCommit,
   normalizeBranchName,
+  normalizeComposePorts,
   parseGitHubUrl,
   sanitizeRemoteUrl,
 } from '../core.js'
@@ -120,6 +121,30 @@ test('findComposeFile searches the root and conventional subdirectories', () => 
   } finally {
     fs.rmSync(directory, { recursive: true, force: true })
   }
+})
+
+test('normalizeComposePorts handles config objects and YAML string specs', () => {
+  assert.deepEqual(
+    normalizeComposePorts([
+      { mode: 'ingress', target: 8080, published: '5099', protocol: 'tcp' },
+      { target: 5432, published: 5432, host_ip: '127.0.0.1', protocol: 'tcp' },
+      { target: 53, published: 53, protocol: 'udp' },
+      { target: 8080, published: '5099', protocol: 'tcp' },
+      { target: 9000, protocol: 'tcp' },
+    ]),
+    [
+      { published: 5099, target: 8080, hostIp: null },
+      { published: 5432, target: 5432, hostIp: '127.0.0.1' },
+    ],
+  )
+  assert.deepEqual(
+    normalizeComposePorts(['8080', '5173:5173', '127.0.0.1:5100:8080/tcp']),
+    [
+      { published: 5100, target: 8080, hostIp: '127.0.0.1' },
+      { published: 5173, target: 5173, hostIp: null },
+    ],
+  )
+  assert.deepEqual(normalizeComposePorts(null), [])
 })
 
 test('inspectLocal reports a missing Compose file explicitly', async () => {
@@ -465,6 +490,58 @@ test('ProjectStore derives the token from repoUrl, not a stale host field', () =
   fs.rmSync(directory, { recursive: true, force: true })
 })
 
+test('ProjectStore falls back to anonymous access for public repositories without a credential', () => {
+  const directory = tempDirectory()
+  const previousGithub = process.env.GITHUB_TOKEN
+  const previousGh = process.env.GH_TOKEN
+  delete process.env.GITHUB_TOKEN
+  delete process.env.GH_TOKEN
+  try {
+    const credentials = new CredentialStore({ dataFile: path.join(directory, 'credentials.json') })
+    const store = new ProjectStore({
+      dataFile: path.join(directory, 'projects.json'),
+      seed: false,
+      credentials,
+    })
+    assert.deepEqual(
+      store.authFor({ repoUrl: 'https://github.com/public/repo' }),
+      { token: null, credential: { host: 'github.com', source: 'anonymous' } },
+    )
+    assert.equal(store.tokenFor({ repoUrl: 'https://github.com/public/repo' }), null)
+  } finally {
+    if (previousGithub === undefined) delete process.env.GITHUB_TOKEN
+    else process.env.GITHUB_TOKEN = previousGithub
+    if (previousGh === undefined) delete process.env.GH_TOKEN
+    else process.env.GH_TOKEN = previousGh
+    fs.rmSync(directory, { recursive: true, force: true })
+  }
+})
+
+test('anonymous public repository checks omit the Authorization header', async () => {
+  const seenHeaders = []
+  await withFetchStub(async (url, options) => {
+    seenHeaders.push(options.headers)
+    if (String(url).endsWith('/releases/latest')) {
+      return new Response(JSON.stringify({ tag_name: 'v1.0.0' }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      })
+    }
+    return new Response(JSON.stringify([]), {
+      status: 200,
+      headers: { 'content-type': 'application/json' },
+    })
+  }, async () => {
+    const { operations } = await withOperationLog(() => fetchLatestInfo(
+      { repoUrl: 'https://github.com/public/repo' },
+      { baseline: 'main', credential: { host: 'github.com', source: 'anonymous' } },
+    ))
+    assert.equal(seenHeaders.length, 2)
+    for (const headers of seenHeaders) assert.equal(headers.Authorization, undefined)
+    assert.deepEqual(operations[0].credential, { host: 'github.com', source: 'anonymous' })
+  })
+})
+
 test('fetchLatestInfo sends the token only to the project host', async () => {
   const calls = []
   const token = 'ghp_fetch_test_secret'
@@ -520,7 +597,7 @@ test('operation log records GitHub calls without the token', async () => {
     const { value, operations } = await withOperationLog(
       () => fetchLatestInfo(
         { repoUrl: 'https://ghe.example.com/o/r' },
-        { baseline: 'main', token },
+        { baseline: 'main', token, credential: { host: 'ghe.example.com', source: 'credential' } },
       ),
     )
     assert.equal(value.version, 'v1.0.0')
@@ -532,6 +609,7 @@ test('operation log records GitHub calls without the token', async () => {
       assert.equal(entry.status, 200)
       assert.equal(Number.isFinite(entry.durationMs), true)
       assert.match(entry.url, /^https:\/\/ghe\.example\.com\/api\/v3\/repos\/o\/r\//)
+      assert.deepEqual(entry.credential, { host: 'ghe.example.com', source: 'credential' })
     }
   })
 })

@@ -10,6 +10,7 @@ import {
 
 const {
   scan,
+  serviceHosts,
   parseLsof,
   parseSs,
   splitSocket,
@@ -42,6 +43,17 @@ test('parseLsof extracts pid, family, address and port', () => {
 test('parseLsof ignores header and non-TCP rows', () => {
   assert.deepEqual(parseLsof('COMMAND PID USER FD TYPE DEVICE SIZE/OFF NODE NAME'), [])
   assert.deepEqual(parseLsof(''), [])
+})
+
+test('parseLsof restores IPv6 wildcard addresses from lsof TYPE column', () => {
+  const rows = parseLsof([
+    'COMMAND PID USER FD TYPE DEVICE SIZE/OFF NODE NAME',
+    'node 501 levi 20u IPv4 0x1 0t0 TCP *:3000 (LISTEN)',
+    'node 501 levi 21u IPv6 0x2 0t0 TCP *:5173 (LISTEN)',
+  ].join('\n'))
+  assert.equal(rows[0].addr, '*')
+  assert.equal(rows[1].addr, '::')
+  assert.equal(rows[1].family, 'IPv6')
 })
 
 const SS_SAMPLE = [
@@ -77,6 +89,35 @@ test('extractTitle decodes entities and strips tags', () => {
   assert.equal(extractTitle('<html></html>'), '')
 })
 
+test('serviceHosts expands wildcard binds into real local addresses', () => {
+  const interfaces = {
+    lo0: [
+      { family: 'IPv4', address: '127.0.0.1', internal: true },
+      { family: 'IPv6', address: '::1', internal: true },
+    ],
+    en0: [
+      { family: 'IPv4', address: '192.168.1.20', internal: false },
+      { family: 'IPv6', address: 'fe80::1', internal: false },
+      { family: 'IPv6', address: 'fd00::20', internal: false },
+    ],
+  }
+  assert.deepEqual(serviceHosts(['127.0.0.1'], interfaces), ['127.0.0.1'])
+  assert.deepEqual(serviceHosts(['::1'], interfaces), ['::1'])
+  assert.deepEqual(serviceHosts(['192.168.1.20'], interfaces), ['192.168.1.20'])
+  assert.deepEqual(
+    serviceHosts(['0.0.0.0'], interfaces),
+    ['127.0.0.1', '192.168.1.20'],
+  )
+  assert.deepEqual(
+    serviceHosts(['::'], interfaces),
+    ['127.0.0.1', '::1', '192.168.1.20', 'fd00::20'],
+  )
+  assert.deepEqual(
+    serviceHosts(['0.0.0.0', '127.0.0.1'], interfaces),
+    ['127.0.0.1', '192.168.1.20'],
+  )
+})
+
 // ---------------------------------------------------------------------------
 // 扫描聚合（全部使用可注入桩，不执行真实命令）
 // ---------------------------------------------------------------------------
@@ -102,12 +143,16 @@ function fakeProbe() {
 
 test('scan aggregates sockets by port and fills process, cwd and docker data', async () => {
   const state = { socketTool: null }
+  const networkInterfaces = () => ({
+    en0: [{ family: 'IPv4', address: '192.168.1.20', internal: false }],
+  })
   const payload = await scan(false, {
     exec: fakeExec(),
     probe: fakeProbe(),
     probeTtlMs: 0,
     state,
     probeCache: new Map(),
+    networkInterfaces,
   })
 
   assert.equal(state.socketTool, 'lsof')
@@ -123,7 +168,13 @@ test('scan aggregates sockets by port and fills process, cwd and docker data', a
   assert.equal(web.cwd, '/Users/example/app')
   assert.equal(web.self, false)
   assert.equal(web.web, true)
-  assert.equal(web.url, 'http://localhost:3000')
+  assert.equal(web.url, 'http://localhost:3000/')
+  assert.deepEqual(web.urls, [
+    'http://localhost:3000/',
+    'http://127.0.0.1:3000/',
+    'http://192.168.1.20:3000/',
+  ])
+  assert.deepEqual(web.hosts, ['127.0.0.1', '192.168.1.20'])
   assert.equal(web.scope, 'all') // 0.0.0.0 与 127.0.0.1 同时出现
   assert.deepEqual(web.addresses, ['0.0.0.0', '127.0.0.1'])
   assert.deepEqual(web.docker, { container: 'app-web-1', image: 'app:latest', containerPort: 3000 })
@@ -131,9 +182,47 @@ test('scan aggregates sockets by port and fills process, cwd and docker data', a
   assert.equal(pg.port, 5432)
   assert.equal(pg.web, false)
   assert.equal(pg.url, null)
+  assert.deepEqual(pg.urls, [])
+  assert.deepEqual(pg.hosts, ['::1'])
   assert.equal(pg.http, null)
   // Web 服务排在前面，其余按端口升序。
   assert.deepEqual(payload.services.map((item) => item.port), [3000, 5432])
+})
+
+test('scan probes IPv6 loopback bindings and exposes bracketed URLs', async () => {
+  const lsof = [
+    'COMMAND PID USER FD TYPE DEVICE SIZE/OFF NODE NAME',
+    'node 700 levi 20u IPv6 0x1 0t0 TCP [::1]:5173 (LISTEN)',
+  ].join('\n')
+  const calls = []
+  const exec = async (command, args) => {
+    if (command === 'lsof' && args.includes('-iTCP')) return lsof
+    if (command === 'ps') return '  700   1  501 levi 00:05 node vite\n'
+    if (command === 'lsof') return 'p700\nn/Users/example/vite-app\n'
+    if (command === 'docker') return ''
+    return null
+  }
+  const probe = async (port, secure, host) => {
+    calls.push({ port, secure, host })
+    return port === 5173 && !secure && host === '::1'
+      ? { scheme: 'http', status: 200, server: 'vite', title: 'Vite App' }
+      : null
+  }
+  const payload = await scan(false, {
+    exec,
+    probe,
+    probeTtlMs: 0,
+    state: { socketTool: null },
+    probeCache: new Map(),
+    networkInterfaces: () => ({}),
+  })
+
+  assert.equal(payload.services[0].web, true)
+  assert.deepEqual(payload.services[0].urls, [
+    'http://localhost:5173/',
+    'http://[::1]:5173/',
+  ])
+  assert.equal(calls.some(call => call.host === '::1'), true)
 })
 
 test('createPortScanner caches until invalidated', async () => {

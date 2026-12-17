@@ -321,6 +321,43 @@ function imageTag(image) {
   return colon > lastSlash ? withoutDigest.slice(colon + 1) : null
 }
 
+/**
+ * Normalize Compose-configured published ports.
+ *
+ * Handles both the JSON shape of `docker compose config --format json`
+ * (`{ target, published, protocol, host_ip }`) and short string specs from
+ * the YAML fallback parser (`"5099:8080"`, `"127.0.0.1:5099:8080/tcp"`).
+ */
+export function normalizeComposePorts(value) {
+  const ports = []
+  if (!Array.isArray(value)) return ports
+  const add = (published, target, hostIp) => {
+    const publishedPort = Number(published)
+    const targetPort = Number(target)
+    if (!Number.isInteger(publishedPort) || publishedPort <= 0 || publishedPort > 65535) return
+    if (ports.some(port => port.published === publishedPort)) return
+    ports.push({
+      published: publishedPort,
+      target: Number.isInteger(targetPort) && targetPort > 0 ? targetPort : null,
+      hostIp: typeof hostIp === 'string' && hostIp.trim() ? hostIp.trim() : null,
+    })
+  }
+  for (const entry of value) {
+    if (typeof entry === 'string' || typeof entry === 'number') {
+      const text = String(entry).trim()
+      const match = text.match(/^(?:([^:]+):)?(\d+):(\d+)(?:\/(tcp|udp))?$/i)
+      if (!match || (match[4] && match[4].toLowerCase() !== 'tcp')) continue
+      add(Number(match[2]), Number(match[3]), match[1] || null)
+      continue
+    }
+    if (!entry || typeof entry !== 'object') continue
+    if (String(entry.protocol || 'tcp').toLowerCase() !== 'tcp') continue
+    if (entry.published === undefined || entry.published === null || entry.published === '') continue
+    add(entry.published, entry.target, typeof entry.host_ip === 'string' ? entry.host_ip : null)
+  }
+  return ports.sort((left, right) => left.published - right.published)
+}
+
 function containerPorts(container) {
   const ports = []
   const publishers = Array.isArray(container?.Publishers) ? container.Publishers : []
@@ -623,7 +660,7 @@ function parseComposeFallback(text) {
     if (indent === 2) {
       const match = trimmed.match(/^(["']?)([A-Za-z0-9_.-]+)\1\s*:\s*(.*)$/)
       if (match) {
-        current = { name: match[2], image: null, dependsOn: [] }
+        current = { name: match[2], image: null, dependsOn: [], ports: [] }
         services.push(current)
         listKey = null
         const inline = match[3].trim()
@@ -662,9 +699,30 @@ function parseComposeFallback(text) {
         } else {
           listKey = 'depends_on'
         }
+      } else if (key === 'ports') {
+        if (value.startsWith('[')) {
+          current.ports.push(...value
+            .slice(1, value.lastIndexOf(']'))
+            .split(',')
+            .map(item => item.trim().replace(/^["']|["']$/g, ''))
+            .filter(Boolean))
+          listKey = null
+        } else {
+          listKey = 'ports'
+        }
       } else {
         listKey = null
       }
+      continue
+    }
+    if (listKey === 'ports' && trimmed.startsWith('- ')) {
+      const item = trimmed
+        .slice(2)
+        .trim()
+        .replace(/#.*$/, '')
+        .trim()
+        .replace(/^["']|["']$/g, '')
+      if (item) current.ports.push(item)
       continue
     }
     if (listKey === 'depends_on' && trimmed.startsWith('- ')) {
@@ -819,10 +877,14 @@ async function inspectCompose(dir, project) {
         name,
         image: typeof spec?.image === 'string' ? spec.image : null,
         dependsOn: normalizeDependsOn(spec?.depends_on),
+        publishedPorts: normalizeComposePorts(spec?.ports),
       })
     }
   } else if (fallback && fallback.length > 0) {
-    configured.push(...fallback)
+    configured.push(...fallback.map(service => ({
+      ...service,
+      publishedPorts: normalizeComposePorts(service.ports),
+    })))
   }
   if (configured.length === 0) {
     for (const [name, list] of containerGroups) {
@@ -831,6 +893,7 @@ async function inspectCompose(dir, project) {
         name,
         image: typeof container?.Image === 'string' ? container.Image : null,
         dependsOn: [],
+        publishedPorts: [],
       })
     }
   }
@@ -870,6 +933,7 @@ async function inspectCompose(dir, project) {
       failed: !completed && (state === 'exited' || state === 'dead') && (Number.isFinite(exitCode) ? exitCode : 0) !== 0,
       ports,
       addresses,
+      publishedPorts: Array.isArray(service.publishedPorts) ? service.publishedPorts : [],
       url: addresses[0]?.url || null,
     })
     seen.add(service.name)
@@ -899,6 +963,7 @@ async function inspectCompose(dir, project) {
       failed: (state === 'exited' || state === 'dead') && (Number.isFinite(exitCode) ? exitCode : 0) !== 0,
       ports,
       addresses,
+      publishedPorts: [],
       url: addresses[0]?.url || null,
     })
   }
@@ -1154,7 +1219,7 @@ export async function inspectLocal(project) {
  * instead of followed, so a 30x from a host cannot forward the token
  * elsewhere. Error details are redacted before they reach the API response.
  */
-async function githubJson(url, token = null) {
+async function githubJson(url, token = null, credential = null) {
   const headers = {
     Accept: 'application/vnd.github+json',
     'User-Agent': 'DSH-Deployment-Manager/1.0',
@@ -1163,6 +1228,12 @@ async function githubJson(url, token = null) {
   if (token) headers.Authorization = `Bearer ${token}`
   const startedAt = Date.now()
   const traceUrl = redact(url, [token])
+  const operationCredential = credential
+    ? {
+        host: typeof credential.host === 'string' ? credential.host : null,
+        source: typeof credential.source === 'string' ? credential.source : 'anonymous',
+      }
+    : null
   let response
   try {
     response = await fetch(url, {
@@ -1180,6 +1251,7 @@ async function githubJson(url, token = null) {
       status: null,
       durationMs: Date.now() - startedAt,
       error: detail,
+      credential: operationCredential,
     })
     throw new DeploymentError(
       'github_network',
@@ -1195,6 +1267,7 @@ async function githubJson(url, token = null) {
     status: response.status,
     durationMs: Date.now() - startedAt,
     error: null,
+    credential: operationCredential,
   })
   if (response.status >= 300 && response.status < 400) {
     // Never follow a redirect with an Authorization header attached. GitHub
@@ -1237,13 +1310,13 @@ async function githubJson(url, token = null) {
 }
 
 /** Check a token against `/rate_limit`, which does not consume API quota. */
-export async function testCredentialToken(host, token) {
+export async function testCredentialToken(host, token, source = 'credential') {
   const canonical = normalizeHost(host)
   const apiBase = apiBaseForHost(canonical)
   if (!canonical || !apiBase) {
     throw new DeploymentError('invalid_host', 'Enter a valid HTTPS host name without a path')
   }
-  const response = await githubJson(`${apiBase}/rate_limit`, token)
+  const response = await githubJson(`${apiBase}/rate_limit`, token, { host: canonical, source })
   const core = response?.data?.resources?.core ?? response?.data?.rate ?? {}
   return {
     host: canonical,
@@ -1277,7 +1350,7 @@ function emptyLatest(error = null) {
 }
 
 /** List remote branch names for the baseline picker. */
-export async function fetchBranchesInfo(project, token = null) {
+export async function fetchBranchesInfo(project, token = null, credential = null) {
   const repo = parseGitHubUrl(project.repoUrl)
   if (!repo) throw new DeploymentError('invalid_repo', 'Invalid GitHub repository URL')
   const apiBase = apiBaseForHost(repo.host)
@@ -1285,6 +1358,7 @@ export async function fetchBranchesInfo(project, token = null) {
   const response = await githubJson(
     `${apiBase}/repos/${encodeURIComponent(repo.owner)}/${encodeURIComponent(repo.repo)}/branches?per_page=100`,
     token,
+    credential,
   )
   if (response.notFound) return { branches: [], truncated: false, notFound: true }
   const list = Array.isArray(response.data) ? response.data : []
@@ -1297,7 +1371,7 @@ export async function fetchBranchesInfo(project, token = null) {
 }
 
 /** Read remote tags with their commit SHAs, used to resolve a deployed version. */
-export async function fetchTagsInfo(project, token = null) {
+export async function fetchTagsInfo(project, token = null, credential = null) {
   const repo = parseGitHubUrl(project.repoUrl)
   if (!repo) throw new DeploymentError('invalid_repo', 'Invalid GitHub repository URL')
   const apiBase = apiBaseForHost(repo.host)
@@ -1305,6 +1379,7 @@ export async function fetchTagsInfo(project, token = null) {
   const response = await githubJson(
     `${apiBase}/repos/${encodeURIComponent(repo.owner)}/${encodeURIComponent(repo.repo)}/tags?per_page=100`,
     token,
+    credential,
   )
   if (response.notFound) return { tags: [], notFound: true }
   const list = Array.isArray(response.data) ? response.data : []
@@ -1323,7 +1398,7 @@ export async function fetchTagsInfo(project, token = null) {
  * baseline branch. Without a baseline no commit request is made: the release
  * axis does not need one, and the commit axis is disabled.
  */
-export async function fetchLatestInfo(project, { baseline = null, token = null } = {}) {
+export async function fetchLatestInfo(project, { baseline = null, token = null, credential = null } = {}) {
   const repo = parseGitHubUrl(project.repoUrl)
   if (!repo) throw new DeploymentError('invalid_repo', 'Invalid GitHub repository URL')
   const apiBase = apiBaseForHost(repo.host)
@@ -1333,9 +1408,9 @@ export async function fetchLatestInfo(project, { baseline = null, token = null }
   result.baseline = baseline || null
 
   const [releaseSettled, commitsSettled] = await Promise.allSettled([
-    githubJson(`${base}/releases/latest`, token),
+    githubJson(`${base}/releases/latest`, token, credential),
     baseline
-      ? githubJson(`${base}/commits?per_page=1&sha=${encodeURIComponent(baseline)}`, token)
+      ? githubJson(`${base}/commits?per_page=1&sha=${encodeURIComponent(baseline)}`, token, credential)
       : Promise.resolve(null),
   ])
 
@@ -1353,7 +1428,7 @@ export async function fetchLatestInfo(project, { baseline = null, token = null }
   let tagsNotFound = false
   if (!release && !versionError) {
     try {
-      const tags = await githubJson(`${base}/tags?per_page=100`, token)
+      const tags = await githubJson(`${base}/tags?per_page=100`, token, credential)
       if (tags && tags.notFound) tagsNotFound = true
       const list = Array.isArray(tags?.data) ? tags.data : []
       const tag = pickBestTag(list.map(entry => entry?.name).filter(Boolean))
@@ -1443,7 +1518,7 @@ export async function fetchLatestInfo(project, { baseline = null, token = null }
   return result
 }
 
-export async function fetchCompareInfo(project, base, head, token = null) {
+export async function fetchCompareInfo(project, base, head, token = null, credential = null) {
   const repo = parseGitHubUrl(project.repoUrl)
   if (!repo) {
     return { status: 'unknown', error: { code: 'invalid_repo', message: 'Invalid GitHub repository URL' } }
@@ -1456,6 +1531,7 @@ export async function fetchCompareInfo(project, base, head, token = null) {
     const response = await githubJson(
       `${apiBase}/repos/${encodeURIComponent(repo.owner)}/${encodeURIComponent(repo.repo)}/compare/${base}...${head}`,
       token,
+      credential,
     )
     if (response.notFound) {
       return {
@@ -1810,35 +1886,50 @@ export class ProjectStore {
   }
 
   /**
-   * Resolve the token for this project.
+   * Resolve how GitHub requests for this project are authenticated.
    *
    * The host is re-derived from `repoUrl`, which is the same input that
    * `fetchLatestInfo` uses to build the request URL. A stored `host` field
    * that disagrees with the URL therefore cannot redirect a token to a
-   * different host. Never expose the result to callers outside the Host.
+   * different host. When no credential (or environment fallback) applies the
+   * request is sent anonymously, which GitHub's public REST API allows for
+   * public repositories. Never expose the token to callers outside the Host.
    */
-  tokenFor(project) {
-    if (!this.credentials) return null
-    const repo = parseGitHubUrl(project.repoUrl)
-    if (!repo) return null
-    const resolved = this.credentials.resolveToken(repo.host)
-    return resolved?.token ?? null
+  authFor(project) {
+    const repo = parseGitHubUrl(project?.repoUrl)
+    if (!repo) return { token: null, credential: null }
+    const resolved = this.credentials ? this.credentials.resolveToken(repo.host) : null
+    if (resolved) {
+      return {
+        token: resolved.token,
+        credential: { host: repo.host, source: resolved.source },
+      }
+    }
+    return {
+      token: null,
+      credential: { host: repo.host, source: 'anonymous' },
+    }
   }
 
-  async fetchTags(project, force, token) {
+  /** Token for this project, or null when the request is anonymous. */
+  tokenFor(project) {
+    return this.authFor(project).token
+  }
+
+  async fetchTags(project, force, token, credential = null) {
     const key = project.repoUrl
     const cached = this.tagCache.get(key)
     if (!force && cached && Date.now() - cached.at < TAG_TTL_MS) return cached.value
-    const value = await fetchTagsInfo(project, token)
+    const value = await fetchTagsInfo(project, token, credential)
     this.tagCache.set(key, { at: Date.now(), value })
     return value
   }
 
-  async fetchBranches(project, force, token) {
+  async fetchBranches(project, force, token, credential = null) {
     const key = project.repoUrl
     const cached = this.branchCache.get(key)
     if (!force && cached && Date.now() - cached.at < TAG_TTL_MS) return cached.value
-    const value = await fetchBranchesInfo(project, token)
+    const value = await fetchBranchesInfo(project, token, credential)
     this.branchCache.set(key, { at: Date.now(), value })
     return value
   }
@@ -1850,7 +1941,7 @@ export class ProjectStore {
    * from Docker labels or image tags are resolved against remote tags, so
    * switching the local branch does not move the comparison anchor.
    */
-  async resolveDeployedCommit(project, local, force, token) {
+  async resolveDeployedCommit(project, local, force, token, credential = null) {
     if (!local || !local.exists) return null
     const version = typeof local.version === 'string' ? local.version.trim() : ''
     const source = local.versionSource
@@ -1860,7 +1951,7 @@ export class ProjectStore {
       const embedded = commitFromVersion(version)
       if (embedded) return { commit: embedded, source: 'version', tag: null }
       try {
-        const result = await this.fetchTags(project, force, token)
+        const result = await this.fetchTags(project, force, token, credential)
         const match = matchTagCommit(result.tags, version)
         if (match) return { commit: match.sha, source: 'tag', tag: match.name }
         return { commit: null, source: 'tag', tag: null, unresolved: true }
@@ -1881,11 +1972,11 @@ export class ProjectStore {
     return null
   }
 
-  async compare(project, base, head, force, token = null) {
+  async compare(project, base, head, force, token = null, credential = null) {
     const key = `${project.repoUrl}\u0000${base}\u0000${head}`
     const cached = this.compareCache.get(key)
     if (!force && cached && Date.now() - cached.at < COMPARE_TTL_MS) return cached.value
-    const value = await fetchCompareInfo(project, base, head, token)
+    const value = await fetchCompareInfo(project, base, head, token, credential)
     this.compareCache.set(key, { at: Date.now(), value })
     return value
   }
@@ -1911,14 +2002,14 @@ export class ProjectStore {
     }
     const localResult = localEntry.value
 
-    const token = this.tokenFor(project)
+    const { token, credential } = this.authFor(project)
     const baseline = project.commitBaseline || 'main'
     const latestKey = `${project.repoUrl}\u0000${baseline}`
     const latestCached = this.latestCache.get(latestKey)
     let latest
     if (force || !latestCached || Date.now() - latestCached.at > LATEST_TTL_MS) {
       try {
-        latest = await fetchLatestInfo(project, { baseline, token })
+        latest = await fetchLatestInfo(project, { baseline, token, credential })
         this.latestCache.set(latestKey, { at: Date.now(), value: latest })
       } catch (error) {
         const info = errorInfo(error)
@@ -1932,7 +2023,7 @@ export class ProjectStore {
     }
 
     const local = localResult.local
-    const deployed = await this.resolveDeployedCommit(project, local, force, token)
+    const deployed = await this.resolveDeployedCommit(project, local, force, token, credential)
     let compare = null
     if (baseline && deployed?.commit && latest?.commit) {
       if (deployed.commit === latest.commit) {
@@ -1940,7 +2031,7 @@ export class ProjectStore {
       } else {
         // base = baseline branch HEAD, head = deployed commit:
         // behindBy is the number of baseline commits the deployment lacks.
-        compare = await this.compare(project, latest.commit, deployed.commit, force, token)
+        compare = await this.compare(project, latest.commit, deployed.commit, force, token, credential)
       }
     }
 

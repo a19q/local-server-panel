@@ -31,7 +31,7 @@ local-server-Panel/
 ┌──────────────────────────── DSH Web 客户端（浏览器） ────────────────────────────┐
 │  client.js（window.__ModuleLoader__ 加载的单文件模块）                            │
 │   ├─ SidebarIcon  → 侧栏入口 local-dev-server（order -10，可更新时显示提示点）     │
-│   ├─ Panel        → 左栏项目卡 / 右栏端口列表 / 顶栏统计与操作                     │
+│   ├─ Panel        → 左栏项目卡 / 右栏端口列表 / 顶栏统计卡                         │
 │   ├─ store        → 项目快照订阅、串行化 mutation、防乱序 revision                 │
 │   └─ 5 秒端口轮询（仅面板激活、页面可见且未暂停时）                                 │
 └───────────────────────────────────┬─────────────────────────────────────────────┘
@@ -75,7 +75,7 @@ local-server-Panel/
 #### 主面板（Panel）
 
 - 名称：`Panel`（`client.js`）
-- 职责：固定高度双栏布局。左栏项目卡展示版本、部署提交、落后基线的提交数、运行地址与依赖服务，并提供检查更新、切换基线、移除项目与更新入口；右栏展示本机端口，支持按项目/服务/进程分组、过滤、仅 Web 服务、打开/复制/两步确认停止；顶栏提供统计卡、刷新与端口自动刷新开关；另有添加项目表单与凭证管理弹层。
+- 职责：固定高度双栏布局。左栏项目卡展示版本、部署提交、落后基线的提交数与部署服务（Compose 全部非 init 服务，含主服务与依赖；chip 可点击定位右栏对应端口），并在项目标题处展示该项目独立的更新时间，提供检查更新、可模糊筛选的基线分支选择、移除项目与更新入口；右栏展示本机端口，支持按服务/进程分组、过滤、仅 Web 服务、打开/复制/两步确认停止；顶栏提供四张统计卡（本地部署、凭证、Web 服务、端口自动刷新），其中端口自动刷新卡展示端口上次更新时间；另有添加项目表单与凭证管理弹层。
 - 技术栈：React hooks、单文件 CSS（以 `<style>` 节点注入）、`fetch`、`AbortController`、localStorage。
 - 部署位置：DSH Web 客户端，注册到 `main` 槽位，key 为 `local-dev-server`。
 - 主要调用方或被调用方：调用 `/api/local-server-panel` 下的项目、凭证与端口接口；使用 DSH 的 `uiWorkspace.pickDirectory()` 选目录、`workspaces.create()` 与 `uiWorkspace.startSession()` 打开更新对话。
@@ -149,7 +149,7 @@ local-server-Panel/
 | GitHub REST API | 查询最新 release/tag、分支列表、基线分支 HEAD、部署提交与基线的比较结果、令牌额度 | HTTPS `fetch`，15 秒超时，`redirect: 'manual'`，重定向视为失败 | `Authorization: Bearer <token>`；令牌来自 `CredentialStore`，`github.com` 可用 `GITHUB_TOKEN` / `GH_TOKEN` 兜底 | 请求 `repos/{owner}/{repo}/releases/latest`、`/tags?per_page=100`、`/branches?per_page=100`、`/commits?per_page=1&sha=<baseline>`、`/compare/{base}...{head}`、`/rate_limit`；结果写入 TTL 缓存并组装进项目快照 |
 | GitHub 主机寻址 | 支持 github.com、GitHub Enterprise Server、带数据驻留的 GitHub Enterprise Cloud | 由规范化的 `host` 推导 API 基地址 | 同上，令牌只发往保存时指定的主机 | `github.com → api.github.com`；`*.ghe.com → api.<host>`；其他企业主机 → `https://<host>/api/v3` |
 | 本机 git | 读取本地部署版本与提交状态 | `execFile('git', [...])`，参数数组、超时 | 使用本机已有凭证/SSH 配置 | `rev-parse`、`describe --tags --always --dirty`、`tag --points-at HEAD`、`remote get-url origin`、`status --porcelain`、`log -1` |
-| 本机 Docker Compose / Docker | 发现 Compose 服务、运行状态、发布端口与依赖 | `docker compose ... config --format json`、`ps --all --format json`、`docker ps --format`；Compose 不可用时回退解析文件与 `docker ps` | 依赖本机 Docker 权限 | 服务名、镜像、状态、健康、退出码、端口映射、`depends_on`；主服务地址与依赖服务状态进入快照 |
+| 本机 Docker Compose / Docker | 发现 Compose 服务、运行状态、发布端口与依赖 | `docker compose ... config --format json`、`ps --all --format json`、`docker ps --format`；Compose 不可用时回退解析文件与 `docker ps` | 依赖本机 Docker 权限 | 服务名、镜像、状态、健康、退出码、端口映射、`depends_on`；容器实际端口写入 `ports`，Compose 声明的发布端口写入 `publishedPorts`；主服务地址与依赖服务状态进入快照 |
 | 本机端口工具 | 枚举 TCP 监听端口与进程信息 | `lsof`（失败回退 `ss`）、`ps`，全部带超时 | 依赖本机进程可见性 | 端口、地址、PID、用户、运行时长、命令行、工作目录；与 `docker ps` 映射合并 |
 | 本机 HTTP 服务 | 判断端口是否为 Web 服务 | 向 `127.0.0.1:<port>` 发 `GET /`，先 HTTP 后 HTTPS，550 ms 超时，`rejectUnauthorized: false` | 无 | 状态码、Server 头、页面标题；有应答即标记 `web: true` |
 | DSH 宿主服务 | 路由注册与 UI 集成 | Host：`webServer.register`、可选 `workingDirectory`；Client：`slots`、`locale`、`uiWorkspace`、`workspaces` | 同进程插件上下文 | Host 注册 API 前缀；Client 注册槽位、读取语言、选择目录、创建更新对话 |
@@ -213,7 +213,8 @@ local-server-Panel/
 - **基线分支（commitBaseline）**：提交轴比较的基准分支，默认 `main`；用于计算部署提交落后或领先基线多少提交。
 - **部署版本（deployed version）**：从 git tag/describe、Docker 镜像标签或 Compose 标签推断出的当前运行版本。
 - **版本轴 / 提交轴**：两种更新判断维度——版本轴比较最新 release/tag，提交轴比较基线分支 HEAD 与部署提交。
-- **依赖服务**：主服务 `depends_on` 指向的 Compose 服务，或其余长驻服务；用于展示运行依赖是否健康。
+- **部署服务**：项目卡「部署服务」区块展示的 Compose 全部非 init 服务（含主服务与依赖服务），每个服务显示运行状态 chip；点击 chip 在右栏定位对应端口。
+- **依赖服务**：主服务 `depends_on` 指向的 Compose 服务，或其余长驻服务；保存在快照 `running.dependencies` 中。
 - **关联（association）**：端口到项目的映射，原因包括 `cwd`、`compose-port`、`docker`。
 - **凭证（credential）**：按 GitHub 主机保存的一条令牌记录；只在本机存储，不返回页面。
 - **面板（Panel）**：DSH `main` 槽位中的一个 UI 实例，本插件注册的 key 为 `local-dev-server`。

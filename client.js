@@ -17,9 +17,7 @@ window.__ModuleLoader__.load({
     const STORE_MODE = 'local-server-panel:mode'
     const STORE_EXPANDED = 'local-server-panel:expanded'
     const UNKNOWN_SERVICE = '\u0000unidentified'
-    const UNASSIGNED_PROJECT = '\u0000unassigned'
     const MODES = [
-      { id: 'project', labelKey: 'ports.mode.project', hintKey: 'ports.mode.projectHint' },
       { id: 'service', labelKey: 'ports.mode.service', hintKey: 'ports.mode.serviceHint' },
       { id: 'process', labelKey: 'ports.mode.process', hintKey: 'ports.mode.processHint' },
     ]
@@ -32,15 +30,13 @@ window.__ModuleLoader__.load({
       'panel.close': 'Close',
       'page.title': 'Local Dev Server',
       'page.subtitle': 'Local deployment versions and running ports, all in one place.',
-      'page.updated': 'Updated {time}',
-      'page.refresh': 'Refresh',
-      'page.refreshing': 'Refreshing…',
 
       'stats.deployments': 'Deployments',
       'stats.deployments.hint': '{count} projects tracked',
-      'stats.versions': 'Versions',
-      'stats.versions.hint': '{count} projects can update',
-      'stats.versions.none': 'All projects are up to date',
+      'stats.credentials': 'Credentials',
+      'stats.credentials.hint': 'Click to view, edit or add',
+      'stats.credentials.anonymous': 'Public repos check anonymously · click to add',
+      'stats.credentials.env': 'github.com uses an env token · click to manage',
       'stats.web': 'Web services',
       'stats.web.hint': '{web}/{ports} listening ports',
       'stats.autorefresh': 'Port auto-refresh',
@@ -51,7 +47,7 @@ window.__ModuleLoader__.load({
       'stats.autorefresh.hidden': 'Page is in the background',
 
       'deploy.title': 'Deployments',
-      'deploy.hint': 'Versions, baselines and dependencies',
+      'deploy.hint': 'Versions, baselines and services',
       'deploy.credentials': 'Credentials',
       'deploy.add': 'Add project',
       'deploy.emptyTitle': 'No local deployments yet',
@@ -84,21 +80,18 @@ window.__ModuleLoader__.load({
       'row.commitUnknown': 'The deployed version could not be mapped to a commit',
       'row.commitCompareFailed': 'The commits could not be compared',
       'row.baseline': 'Baseline branch',
+      'row.branchSearchPlaceholder': 'Filter branches',
+      'row.branchNoMatch': 'No matching branches',
       'row.baselineOptionsError': 'The branch list could not be loaded; only the current branch and main are available.',
       'row.baselineMissing': 'Baseline branch not found or inaccessible',
       'row.commitSameBaseline': 'Up to date with the baseline branch',
       'row.commitBehindBaseline': '{count} commits behind the baseline',
       'row.commitAheadBaseline': '{count} commits ahead of the baseline',
       'row.commitDivergedBaseline': 'Diverged from the baseline (behind {behind}, ahead {ahead})',
-      'row.address': 'Running at',
-      'row.noAddress': 'No running address',
-      'row.addressLocal': 'Local',
-      'row.addressHostname': 'Hostname',
-      'row.addressLan': 'LAN',
-      'row.addressDirect': 'Address',
-      'row.addressIpv6': 'IPv6',
-      'row.dependencies': 'Dependency services',
-      'row.noDependencies': 'No dependency services',
+      'row.servicePortHint': 'Show {service} in local ports',
+      'row.servicePortNotFound': 'No local listening port matches {service}',
+      'row.deploymentServices': 'Deployment services',
+      'row.noDeploymentServices': 'No deployment services',
       'row.operationSummary': '{count} calls · {last}',
       'row.noOperations': 'No calls recorded',
       'row.operationLogHint': 'GitHub API and git calls made by the last check',
@@ -132,7 +125,7 @@ window.__ModuleLoader__.load({
       'form.pathPlaceholder': '/path/to/local/checkout',
       'form.pick': 'Choose…',
       'form.picking': 'Opening…',
-      'form.pathHint': 'Used to read the deployed version, running state and service dependencies.',
+      'form.pathHint': 'Used to read the deployed version, running state and deployment services.',
       'form.submit': 'Add',
       'form.cancel': 'Cancel',
       'form.adding': 'Adding…',
@@ -143,13 +136,18 @@ window.__ModuleLoader__.load({
 
       'cred.title': 'GitHub credentials',
       'cred.hint': 'Tokens stay in a private file on this machine. Each token is only sent to the host it was saved for, is never returned to this page after saving, and never appears in project data or update prompts.',
-      'cred.empty': 'No credentials yet. GitHub requests are unauthenticated and heavily rate limited.',
+      'cred.empty': 'No credentials yet. Public repositories can still be checked anonymously (60 requests per hour on github.com); private repositories need a token.',
       'cred.host': 'Host',
       'cred.hostPlaceholder': 'github.com or https://ghe.example.com',
       'cred.token': 'Token',
       'cred.tokenPlaceholder': 'Paste a token',
+      'cred.tokenEditPlaceholder': 'Enter a new token to replace',
       'cred.tokenHint': 'The token is not shown again after saving.',
+      'cred.edit': 'Edit',
+      'cred.editing': 'Editing {host}. Enter a new token to replace it.',
+      'cred.cancelEdit': 'Cancel edit',
       'cred.save': 'Save credential',
+      'cred.update': 'Update credential',
       'cred.saving': 'Saving…',
       'cred.saved': 'Credential saved. Cached checks will refresh.',
       'cred.removed': 'Credential removed.',
@@ -164,8 +162,12 @@ window.__ModuleLoader__.load({
       'cred.removeNo': 'Cancel',
       'cred.required': 'Enter both a host and a token.',
       'cred.env': 'github.com has no credential; requests use GITHUB_TOKEN / GH_TOKEN from the Host environment.',
-      'cred.envNone': 'Without a credential, GitHub requests are unauthenticated (60 per hour for github.com).',
+      'cred.envNone': 'Without a credential, public repositories can be checked anonymously (60 requests per hour on github.com); private repositories need a token.',
       'cred.limit': 'You can store up to {count} hosts.',
+
+      'oplog.credentialStored': 'Credential: {host}',
+      'oplog.credentialEnvironment': 'Env token: GITHUB_TOKEN / GH_TOKEN',
+      'oplog.credentialAnonymous': 'Anonymous access',
 
       'error.generic': 'Something went wrong. Try again.',
       'error.network': 'Network request failed.',
@@ -191,6 +193,7 @@ window.__ModuleLoader__.load({
       'time.justNow': 'just now',
       'time.minutesAgo': '{count} min ago',
       'time.hoursAgo': '{count} h ago',
+      'time.updated': 'Updated {time}',
 
       'prompt.intro': 'Please update the locally deployed project "{name}".',
       'prompt.repo': 'GitHub repository',
@@ -209,10 +212,8 @@ window.__ModuleLoader__.load({
 
       'ports.title': 'Local ports',
       'ports.realtime': 'Live · TCP',
-      'ports.mode.project': 'By project',
       'ports.mode.service': 'By service',
       'ports.mode.process': 'By process',
-      'ports.mode.projectHint': 'Group ports by the registered project that owns their working directory',
       'ports.mode.serviceHint': 'Group by page title, Docker container name or project directory; unrecognised ports go to Other ports',
       'ports.mode.processHint': 'Group ports by the process that listens on them',
       'ports.searchPlaceholder': 'Filter ports, processes, titles or containers',
@@ -223,10 +224,8 @@ window.__ModuleLoader__.load({
       'ports.onlyWebHintOff': 'Every listening port is shown; click to show web services only',
       'ports.filterNote': '{visible} / {total} listening ports shown',
       'ports.groupModeLabel': 'Grouping',
-      'ports.groupOther': 'Other ports',
       'ports.groupUnknown': 'Unidentified services',
       'ports.groupUnknownProcess': 'Unknown process',
-      'ports.groupProjectMeta': '{web} web · {count} ports',
       'ports.serviceSummary': '{web} web · {count} services',
       'ports.groupCount': '{count}',
       'ports.untitledPage': 'Untitled page',
@@ -272,7 +271,7 @@ window.__ModuleLoader__.load({
       'ports.metaServer': 'Server',
       'ports.tooltipOpen': 'Open {url} in the browser',
       'ports.tooltipCopyUrl': 'Copy {url}',
-      'ports.tooltipCopyPort': 'Copy localhost:{port}',
+      'ports.tooltipCopyPort': 'Copy {text}',
       'ports.tooltipStop': 'Send SIGTERM to this process',
       'ports.ariaCopy': 'Copy the address of port {port}',
       'ports.ariaOpen': 'Open {url} in the browser',
@@ -286,15 +285,13 @@ window.__ModuleLoader__.load({
       'panel.close': '关闭',
       'page.title': 'Local Dev Server',
       'page.subtitle': '本地部署版本与运行端口，集中管理你的开发环境。',
-      'page.updated': '更新于 {time}',
-      'page.refresh': '刷新',
-      'page.refreshing': '刷新中…',
 
       'stats.deployments': '本地部署',
       'stats.deployments.hint': '{count} 个项目正在跟踪',
-      'stats.versions': '版本状态',
-      'stats.versions.hint': '{count} 个项目可更新',
-      'stats.versions.none': '所有项目都是最新版本',
+      'stats.credentials': '凭证',
+      'stats.credentials.hint': '点击查看、编辑、添加',
+      'stats.credentials.anonymous': '公开仓库可匿名检测 · 点击添加',
+      'stats.credentials.env': 'github.com 使用环境令牌 · 点击管理',
       'stats.web': 'Web 服务',
       'stats.web.hint': '{web}/{ports} 个监听端口',
       'stats.autorefresh': '端口自动刷新',
@@ -305,7 +302,7 @@ window.__ModuleLoader__.load({
       'stats.autorefresh.hidden': '页面在后台',
 
       'deploy.title': '本地部署',
-      'deploy.hint': '版本、基线与依赖服务',
+      'deploy.hint': '版本、基线与部署服务',
       'deploy.credentials': '凭证',
       'deploy.add': '添加项目',
       'deploy.emptyTitle': '还没有本地部署项目',
@@ -338,21 +335,18 @@ window.__ModuleLoader__.load({
       'row.commitUnknown': '无法定位部署版本对应的提交',
       'row.commitCompareFailed': '无法比较提交关系',
       'row.baseline': '基线分支',
+      'row.branchSearchPlaceholder': '筛选分支',
+      'row.branchNoMatch': '没有匹配的分支',
       'row.baselineOptionsError': '分支列表加载失败，仅可保留当前分支或切换到 main。',
       'row.baselineMissing': '基线分支不存在或无权限访问',
       'row.commitSameBaseline': '与基线分支一致',
       'row.commitBehindBaseline': '落后基线 {count} 个提交',
       'row.commitAheadBaseline': '本地领先基线 {count} 个提交',
       'row.commitDivergedBaseline': '与基线分叉（落后 {behind}，领先 {ahead}）',
-      'row.address': '运行地址',
-      'row.noAddress': '暂无运行地址',
-      'row.addressLocal': '本机',
-      'row.addressHostname': '主机名',
-      'row.addressLan': '局域网',
-      'row.addressDirect': '地址',
-      'row.addressIpv6': 'IPv6',
-      'row.dependencies': '依赖服务',
-      'row.noDependencies': '无依赖服务',
+      'row.servicePortHint': '在本地端口中定位 {service} 的端口',
+      'row.servicePortNotFound': '本地端口中没有 {service} 对应的监听端口',
+      'row.deploymentServices': '部署服务',
+      'row.noDeploymentServices': '无部署服务',
       'row.operationSummary': '{count} 次调用 · {last}',
       'row.noOperations': '暂无调用记录',
       'row.operationLogHint': '上次检查调用的 GitHub API 和 git 命令',
@@ -386,7 +380,7 @@ window.__ModuleLoader__.load({
       'form.pathPlaceholder': '/path/to/local/checkout',
       'form.pick': '选择…',
       'form.picking': '正在打开…',
-      'form.pathHint': '用于读取部署版本、运行状态和服务依赖。',
+      'form.pathHint': '用于读取部署版本、运行状态和部署服务。',
       'form.submit': '添加',
       'form.cancel': '取消',
       'form.adding': '正在添加…',
@@ -397,13 +391,18 @@ window.__ModuleLoader__.load({
 
       'cred.title': 'GitHub 凭证',
       'cred.hint': '令牌只保存在本机的私有文件中。每个令牌只会发往保存它时指定的主机，保存后不会再返回本页面，也不会写入项目数据或更新提示词。',
-      'cred.empty': '还没有凭证。GitHub 请求将处于未认证状态，额度很低。',
+      'cred.empty': '还没有凭证。公开仓库仍可通过匿名访问检查更新（github.com 每小时 60 次）；私有仓库需要配置令牌。',
       'cred.host': '主机',
       'cred.hostPlaceholder': 'github.com 或 https://ghe.example.com',
       'cred.token': '令牌',
       'cred.tokenPlaceholder': '粘贴令牌',
+      'cred.tokenEditPlaceholder': '输入新令牌以替换',
       'cred.tokenHint': '保存后不会再显示令牌。',
+      'cred.edit': '编辑',
+      'cred.editing': '正在编辑 {host}，输入新令牌后保存即可替换。',
+      'cred.cancelEdit': '取消编辑',
       'cred.save': '保存凭证',
+      'cred.update': '更新凭证',
       'cred.saving': '正在保存…',
       'cred.saved': '凭证已保存，缓存的检测结果会重新拉取。',
       'cred.removed': '凭证已删除。',
@@ -418,8 +417,12 @@ window.__ModuleLoader__.load({
       'cred.removeNo': '取消',
       'cred.required': '请填写主机和令牌。',
       'cred.env': 'github.com 未配置凭证，请求会使用 Host 环境中的 GITHUB_TOKEN / GH_TOKEN。',
-      'cred.envNone': '未配置凭证时，GitHub 请求为未认证状态（github.com 每小时 60 次）。',
+      'cred.envNone': '未配置凭证时，公开仓库可通过匿名访问检查更新（github.com 每小时 60 次）；私有仓库需要配置令牌。',
       'cred.limit': '最多可以保存 {count} 个主机的凭证。',
+
+      'oplog.credentialStored': '凭证：{host}',
+      'oplog.credentialEnvironment': '环境变量令牌：GITHUB_TOKEN / GH_TOKEN',
+      'oplog.credentialAnonymous': '匿名访问',
 
       'error.generic': '操作失败，请重试。',
       'error.network': '网络请求失败。',
@@ -445,6 +448,7 @@ window.__ModuleLoader__.load({
       'time.justNow': '刚刚',
       'time.minutesAgo': '{count} 分钟前',
       'time.hoursAgo': '{count} 小时前',
+      'time.updated': '更新于 {time}',
 
       'prompt.intro': '请更新本地部署项目「{name}」。',
       'prompt.repo': 'GitHub 仓库',
@@ -463,10 +467,8 @@ window.__ModuleLoader__.load({
 
       'ports.title': '本机端口',
       'ports.realtime': '实时 · TCP',
-      'ports.mode.project': '按项目',
       'ports.mode.service': '按服务',
       'ports.mode.process': '按进程',
-      'ports.mode.projectHint': '按登记项目的本地目录归组，识别不出归属的端口进入「其他端口」',
       'ports.mode.serviceHint': '按页面标题、Docker 容器名或项目目录归组，识别不出的进入「未识别服务」',
       'ports.mode.processHint': '按占用端口的进程归组，同一进程的多个端口在同一组',
       'ports.searchPlaceholder': '过滤端口、进程、标题或容器',
@@ -477,10 +479,8 @@ window.__ModuleLoader__.load({
       'ports.onlyWebHintOff': '当前显示全部端口，点击只显示 Web 服务',
       'ports.filterNote': '当前筛选 {visible} / {total} 个监听端口',
       'ports.groupModeLabel': '分组方式',
-      'ports.groupOther': '其他端口',
       'ports.groupUnknown': '未识别服务',
       'ports.groupUnknownProcess': '未知进程',
-      'ports.groupProjectMeta': '{web} 个 Web · {count} 个端口',
       'ports.serviceSummary': '{web} 个 Web · {count} 个服务',
       'ports.groupCount': '{count} 个',
       'ports.untitledPage': '未命名页面',
@@ -526,7 +526,7 @@ window.__ModuleLoader__.load({
       'ports.metaServer': 'Server',
       'ports.tooltipOpen': '在浏览器打开 {url}',
       'ports.tooltipCopyUrl': '复制 {url}',
-      'ports.tooltipCopyPort': '复制 localhost:{port}',
+      'ports.tooltipCopyPort': '复制 {text}',
       'ports.tooltipStop': '向该进程发送 SIGTERM',
       'ports.ariaCopy': '复制端口 {port} 的地址',
       'ports.ariaOpen': '在浏览器打开 {url}',
@@ -822,6 +822,16 @@ window.__ModuleLoader__.load({
       return !(Number.isFinite(entry.status) && entry.status < 400)
     }
 
+    function operationCredentialText(entry, t) {
+      const credential = entry?.kind === 'github' ? entry.credential : null
+      if (!credential) return ''
+      if (credential.source === 'credential') {
+        return fmt(t('oplog.credentialStored'), { host: credential.host || '' })
+      }
+      if (credential.source === 'environment') return t('oplog.credentialEnvironment')
+      return t('oplog.credentialAnonymous')
+    }
+
     function versionText(value, t) {
       if (!value) return t('row.unknownVersion')
       const text = String(value)
@@ -863,24 +873,6 @@ window.__ModuleLoader__.load({
       if (!local.version) return { kind: 'unversioned', text: t('row.unversioned'), tone: 'idle' }
       if (!latest.version) return { kind: 'unknown', text: t('row.unknown'), tone: 'idle' }
       return { kind: 'unversioned', text: t('row.unversioned'), tone: 'idle' }
-    }
-
-    function addressKindLabel(t, kind) {
-      if (kind === 'hostname') return t('row.addressHostname')
-      if (kind === 'lan') return t('row.addressLan')
-      if (kind === 'direct') return t('row.addressDirect')
-      if (kind === 'ipv6') return t('row.addressIpv6')
-      return t('row.addressLocal')
-    }
-
-    function addressChipLabel(t, entry) {
-      if (entry.kind === 'ipv6') {
-        return entry.interface
-          ? `${t('row.addressIpv6')} · ${entry.interface}`
-          : t('row.addressIpv6')
-      }
-      if (entry.kind === 'lan' && entry.interface) return entry.interface
-      return addressKindLabel(t, entry.kind)
     }
 
     function serviceStateText(service, t) {
@@ -990,10 +982,9 @@ window.__ModuleLoader__.load({
 
     function readMode() {
       try {
-        const value = window.localStorage.getItem(STORE_MODE)
-        return value === 'project' || value === 'service' || value === 'process' ? value : null
+        return window.localStorage.getItem(STORE_MODE) === 'process' ? 'process' : 'service'
       } catch {
-        return null
+        return 'service'
       }
     }
 
@@ -1019,6 +1010,75 @@ window.__ModuleLoader__.load({
 
     function keyOf(item) {
       return `${item.port}:${item.pid === null ? 0 : item.pid}`
+    }
+
+    function formatHostPort(host, port) {
+      if (typeof host !== 'string' || host === '') return ''
+      const formatted = host.includes(':') && !host.startsWith('[') ? `[${host}]` : host
+      return `${formatted}:${port}`
+    }
+
+    function portUrls(item) {
+      if (Array.isArray(item?.urls)) {
+        const list = item.urls.filter(url => typeof url === 'string' && url !== '')
+        if (list.length > 0) return list
+      }
+      return typeof item?.url === 'string' && item.url !== '' ? [item.url] : []
+    }
+
+    function portEndpoints(item) {
+      const hosts = Array.isArray(item?.hosts) && item.hosts.length > 0
+        ? item.hosts
+        : (Array.isArray(item?.addresses) ? item.addresses : [])
+      return hosts
+        .filter(host => typeof host === 'string' && host !== '')
+        .map(host => formatHostPort(host, item.port))
+    }
+
+    function portCopyText(item) {
+      return portUrls(item)[0] ?? portEndpoints(item)[0] ?? `localhost:${item?.port ?? ''}`
+    }
+
+    /** 部署服务的发布端口：优先容器实际映射，其次 Compose 配置里的声明。 */
+    function servicePublishedPorts(service) {
+      const ports = []
+      const add = (entry) => {
+        const published = Number(entry && typeof entry === 'object' ? entry.published : entry)
+        if (!Number.isInteger(published) || published <= 0 || published > 65535) return
+        if (ports.some(port => port.published === published)) return
+        const target = Number(entry && typeof entry === 'object' ? entry.target : Number.NaN)
+        ports.push({ published, target: Number.isInteger(target) ? target : null })
+      }
+      for (const entry of Array.isArray(service?.ports) ? service.ports : []) add(entry)
+      for (const entry of Array.isArray(service?.publishedPorts) ? service.publishedPorts : []) add(entry)
+      return ports
+    }
+
+    /** Docker 容器名是否属于该 Compose 服务：容器名精确匹配或去掉副本序号后按服务名后缀匹配。 */
+    function containerMatchesService(container, service) {
+      if (typeof container !== 'string' || container.trim() === '') return false
+      const name = typeof service?.name === 'string' ? service.name : ''
+      if (service?.containerName && container === service.containerName) return true
+      if (name === '') return false
+      const cleaned = container.trim().replace(/[-_.]\d+$/, '')
+      return cleaned === name || cleaned.endsWith(`-${name}`) || cleaned.endsWith(`_${name}`)
+    }
+
+    /** 端口是否关联到指定项目（来自 /ports 响应的 associations）。 */
+    function portBelongsToProject(port, projectId, associations) {
+      const entry = associations instanceof Map ? associations.get(Number(port)) : null
+      return Boolean(entry && entry.projectId !== null && String(entry.projectId) === String(projectId))
+    }
+
+    /** 部署服务在本机端口中的匹配：发布端口号相同，或 Docker 容器名一致。 */
+    function serviceLocalPorts(service, projectId, portServices, associations) {
+      const published = new Set(servicePublishedPorts(service).map(port => port.published))
+      return (Array.isArray(portServices) ? portServices : []).filter((item) => {
+        if (!portBelongsToProject(item?.port, projectId, associations)) return false
+        const port = Number(item?.port)
+        if (Number.isInteger(port) && published.has(port)) return true
+        return containerMatchesService(item?.docker?.container, service)
+      })
     }
 
     function firstSegment(title) {
@@ -1075,71 +1135,11 @@ window.__ModuleLoader__.load({
       return fmt(t('ports.serviceSummary'), { web, count: names.size })
     }
 
-    /**
-     * 兼容四种 associations 形状：
-     *   [{ port, projectId }] / [{ projectId, reason }]（与 services 同序）
-     *   / { port: projectId } / { projectId: [port, ...] }
-     */
-    function buildAssociationMap(data, services) {
-      const map = new Map()
-      const raw = data && data.associations
-      if (!raw || typeof raw !== 'object') return map
-      if (Array.isArray(raw)) {
-        const list = Array.isArray(services) ? services : []
-        for (let index = 0; index < raw.length; index += 1) {
-          const entry = raw[index]
-          if (entry === null || typeof entry !== 'object') continue
-          const port = entry.port !== undefined && entry.port !== null
-            ? Number(entry.port)
-            : Number(list[index]?.port)
-          const projectId = entry.projectId ?? entry.id
-          if (Number.isFinite(port) && projectId !== undefined && projectId !== null) {
-            map.set(port, String(projectId))
-          }
-        }
-        return map
-      }
-      for (const [key, value] of Object.entries(raw)) {
-        if (Array.isArray(value)) {
-          for (const portValue of value) {
-            const port = Number(portValue)
-            if (Number.isFinite(port)) map.set(port, String(key))
-          }
-        } else if (value !== null && typeof value === 'object') {
-          const port = Number(value.port ?? key)
-          const projectId = value.projectId ?? value.id
-          if (Number.isFinite(port) && projectId !== undefined && projectId !== null) {
-            map.set(port, String(projectId))
-          }
-        } else if (value !== null && value !== undefined) {
-          const port = Number(key)
-          if (Number.isFinite(port)) map.set(port, String(value))
-        }
-      }
-      return map
-    }
-
-    function projectIdOf(item, associations, projectsById) {
-      if (item && item.projectId !== undefined && item.projectId !== null && item.projectId !== '') {
-        const id = String(item.projectId)
-        if (projectsById.has(id)) return id
-      }
-      if (item && Number.isFinite(Number(item.port))) {
-        const mapped = associations.get(Number(item.port))
-        if (mapped !== undefined && projectsById.has(String(mapped))) return String(mapped)
-      }
-      return null
-    }
-
-    function buildPortGroups(items, mode, options) {
-      const { t, projectsById, projectOrder, associations } = options
+    function buildPortGroups(items, mode, t) {
       const buckets = new Map()
       for (const item of items) {
         let key
-        if (mode === 'project') {
-          const projectId = projectIdOf(item, associations, projectsById)
-          key = projectId === null ? UNASSIGNED_PROJECT : projectId
-        } else if (mode === 'process') {
+        if (mode === 'process') {
           key = item.process !== '' ? item.process : UNKNOWN_PROCESS
         } else {
           const identity = serviceIdentity(item)
@@ -1153,19 +1153,9 @@ window.__ModuleLoader__.load({
       const groups = []
       for (const [key, groupItems] of buckets.entries()) {
         groupItems.sort((left, right) => left.port - right.port)
-        const web = groupItems.filter(item => item.web === true).length
         let label
         let meta
-        if (mode === 'project') {
-          if (key === UNASSIGNED_PROJECT) {
-            label = t('ports.groupOther')
-            meta = fmt(t('ports.groupProjectMeta'), { web, count: groupItems.length })
-          } else {
-            const project = projectsById.get(key)
-            label = project?.name || key
-            meta = project?.localPath || fmt(t('ports.groupProjectMeta'), { web, count: groupItems.length })
-          }
-        } else if (mode === 'process') {
+        if (mode === 'process') {
           label = key === UNKNOWN_PROCESS ? t('ports.groupUnknownProcess') : key
           meta = serviceSummary(groupItems, t)
         } else {
@@ -1176,15 +1166,7 @@ window.__ModuleLoader__.load({
       }
 
       groups.sort((left, right) => {
-        if (mode === 'project') {
-          const rankOf = (group) => {
-            if (group.key === UNASSIGNED_PROJECT) return Number.MAX_SAFE_INTEGER
-            const index = projectOrder.get(group.key)
-            return index === undefined ? Number.MAX_SAFE_INTEGER - 1 : index
-          }
-          const rankDiff = rankOf(left) - rankOf(right)
-          if (rankDiff !== 0) return rankDiff
-        } else if (mode === 'service') {
+        if (mode === 'service') {
           const rankOf = (group) => (group.key === UNKNOWN_SERVICE ? 1 : 0)
           const rankDiff = rankOf(left) - rankOf(right)
           if (rankDiff !== 0) return rankDiff
@@ -1366,6 +1348,7 @@ window.__ModuleLoader__.load({
       if (typeof props.onClick === 'function') {
         return h('button', {
           type: 'button',
+          ref: props.buttonRef,
           className: 'lsp-stat lsp-stat--button',
           'aria-pressed': props.pressed ? 'true' : 'false',
           title: props.title || undefined,
@@ -1409,6 +1392,67 @@ window.__ModuleLoader__.load({
           : null)
     }
 
+    function baselineBranchOptions(project, branchSuggestions) {
+      const current = project?.update?.commit?.baseline || 'main'
+      const projectId = project?.id
+      const suggestions = projectId !== undefined
+        && branchSuggestions
+        && Array.isArray(branchSuggestions[projectId])
+        ? branchSuggestions[projectId]
+        : []
+      return [...new Set([current, 'main', ...suggestions])]
+        .filter(Boolean)
+        .sort((left, right) => (
+          left === 'main' ? -1 : right === 'main' ? 1 : left.localeCompare(right)
+        ))
+    }
+
+    function fuzzyMatchBranch(name, query) {
+      const needle = String(query ?? '').trim().toLowerCase()
+      if (needle === '') return true
+      const haystack = String(name ?? '').toLowerCase()
+      if (haystack.includes(needle)) return true
+      let cursor = 0
+      for (const char of needle) {
+        const found = haystack.indexOf(char, cursor)
+        if (found < 0) return false
+        cursor = found + 1
+      }
+      return true
+    }
+
+    function branchPickerGeometry(root, anchor) {
+      if (!root || !anchor) return null
+      const rootRect = root.getBoundingClientRect()
+      const rect = anchor.getBoundingClientRect()
+      if (rootRect.width <= 0 || rootRect.height <= 0) return null
+      const margin = 8
+      const width = Math.min(Math.max(rect.width, 220), Math.max(160, rootRect.width - margin * 2))
+      const maxLeft = Math.max(margin, rootRect.width - width - margin)
+      const left = Math.min(Math.max(rect.left - rootRect.left, margin), maxLeft)
+      const below = rootRect.bottom - rect.bottom - margin
+      const above = rect.top - rootRect.top - margin
+      const placement = below < 170 && above > below ? 'top' : 'bottom'
+      const available = placement === 'top' ? above : below
+      const maxHeight = Math.max(110, Math.min(260, available))
+      if (placement === 'top') {
+        return {
+          left,
+          width,
+          maxHeight,
+          top: undefined,
+          bottom: Math.max(margin, rootRect.bottom - rect.top + 4),
+        }
+      }
+      return {
+        left,
+        width,
+        maxHeight,
+        top: rect.bottom - rootRect.top + 4,
+        bottom: undefined,
+      }
+    }
+
     // -----------------------------------------------------------------------
     // 主面板
     // -----------------------------------------------------------------------
@@ -1444,7 +1488,6 @@ window.__ModuleLoader__.load({
       const portsRef = useRef(null)
       const portsInFlight = useRef(null)
       const portsRevision = useRef(0)
-      const [refreshing, setRefreshing] = useState(false)
       const refreshingRef = useRef(false)
 
       // --- 端口视图状态 ----------------------------------------------------
@@ -1454,6 +1497,8 @@ window.__ModuleLoader__.load({
       // 默认只列 Web 服务；不持久化，每次启动回到默认。
       const [onlyWeb, setOnlyWeb] = useState(true)
       const [collapsedGroups, setCollapsedGroups] = useState({})
+      // 点击部署服务后在右栏定位的高亮目标：{ key, ports }
+      const [portFocus, setPortFocus] = useState(null)
       const [confirmKey, setConfirmKey] = useState('')
       const [forceKey, setForceKey] = useState('')
       const [busyKey, setBusyKey] = useState('')
@@ -1473,7 +1518,11 @@ window.__ModuleLoader__.load({
       const [baselineSaving, setBaselineSaving] = useState(null)
       const [branchSuggestions, setBranchSuggestions] = useState({})
       const [branchSuggestionsError, setBranchSuggestionsError] = useState({})
+      const [branchPicker, setBranchPicker] = useState(null)
       const branchesInFlight = useRef(new Set())
+      const branchPickerRef = useRef(null)
+      const branchAnchorRef = useRef(null)
+      const rootRef = useRef(null)
 
       // --- 添加项目 / 凭证 -------------------------------------------------
       const [formOpen, setFormOpen] = useState(false)
@@ -1496,7 +1545,10 @@ window.__ModuleLoader__.load({
       const [credentialTestResults, setCredentialTestResults] = useState({})
       const [credentialConfirmHost, setCredentialConfirmHost] = useState(null)
       const [credentialRemovingHost, setCredentialRemovingHost] = useState(null)
+      const [editingCredentialHost, setEditingCredentialHost] = useState(null)
+      const tokenInputRef = useRef(null)
       const deployHeadRef = useRef(null)
+      const credentialsTriggerRef = useRef(null)
       const popoverRef = useRef(null)
 
       // --- Toast -----------------------------------------------------------
@@ -1601,18 +1653,8 @@ window.__ModuleLoader__.load({
         writeStore(STORE_EXPANDED, JSON.stringify(expandedIds))
       }, [expandedIds])
 
-      const effectiveMode = mode !== null
-        ? mode
-        : (data !== null && projects.length > 0 ? 'project' : 'service')
-
       useEffect(() => {
-        if (mode !== null) return
-        if (data === null) return
-        setMode(projects.length > 0 ? 'project' : 'service')
-      }, [mode, data, projects.length])
-
-      useEffect(() => {
-        if (mode !== null) writeStore(STORE_MODE, mode)
+        writeStore(STORE_MODE, mode)
       }, [mode])
 
       // --- 停止确认 --------------------------------------------------------
@@ -1645,21 +1687,37 @@ window.__ModuleLoader__.load({
         return () => window.removeEventListener('keydown', onKey, true)
       }, [confirmKey, forceKey, clearConfirm])
 
+      // --- 凭证 ------------------------------------------------------------
+      const loadCredentials = useCallback(async () => {
+        setCredentialsLoading(true)
+        setCredentialsError(null)
+        try {
+          setCredentialsData(await requestData('credentials'))
+        } catch (error) {
+          setCredentialsError(errorText(t, error))
+        } finally {
+          setCredentialsLoading(false)
+        }
+      }, [t])
+
+      // 顶部状态行需要在不打开凭证弹层时也显示凭证数量。
+      useEffect(() => {
+        void loadCredentials()
+      }, [loadCredentials])
+
       // --- 刷新（项目 + 端口并行，各自容错） -------------------------------
       const refreshAll = useCallback(async () => {
         if (refreshingRef.current) return
         refreshingRef.current = true
-        setRefreshing(true)
         setActionError(null)
         try {
-          const results = await Promise.allSettled([store.load(true), loadPorts(true)])
+          const results = await Promise.allSettled([store.load(true), loadPorts(true), loadCredentials()])
           const failure = results.find(result => result.status === 'rejected')
           if (failure !== undefined) flash(errorText(t, failure.reason), 'error')
         } finally {
           refreshingRef.current = false
-          setRefreshing(false)
         }
-      }, [flash, loadPorts, t])
+      }, [flash, loadCredentials, loadPorts, t])
 
       // --- 项目：分支建议 --------------------------------------------------
       const loadBranches = useCallback(async (projectId) => {
@@ -1799,6 +1857,72 @@ window.__ModuleLoader__.load({
         }
       }, [baselineSaving, t])
 
+      const openBranchPicker = useCallback((project, anchor, current, options) => {
+        const geometry = branchPickerGeometry(rootRef.current, anchor)
+        if (geometry === null) return
+        branchAnchorRef.current = anchor
+        setBranchPicker({
+          projectId: project.id,
+          query: current,
+          filtering: false,
+          activeIndex: Math.max(0, options.indexOf(current)),
+          ...geometry,
+        })
+        window.requestAnimationFrame(() => {
+          if (anchor && typeof anchor.select === 'function') anchor.select()
+        })
+      }, [])
+
+      const chooseBranch = useCallback((projectId, branch) => {
+        setBranchPicker(null)
+        void selectBaseline(projectId, branch)
+      }, [selectBaseline])
+
+      const branchPickerView = useMemo(() => {
+        if (branchPicker === null) return null
+        const project = projects.find(item => String(item.id) === String(branchPicker.projectId))
+        if (!project) return null
+        const options = baselineBranchOptions(project, branchSuggestions)
+        const query = branchPicker.filtering ? branchPicker.query.trim() : ''
+        const filtered = query === ''
+          ? options
+          : options.filter(name => fuzzyMatchBranch(name, query))
+        const activeIndex = filtered.length === 0
+          ? -1
+          : Math.min(Math.max(branchPicker.activeIndex, 0), filtered.length - 1)
+        return {
+          project,
+          currentBaseline: project.update?.commit?.baseline || 'main',
+          options,
+          filtered,
+          activeIndex,
+        }
+      }, [branchPicker, projects, branchSuggestions])
+
+      const branchPickerOpen = branchPicker !== null
+      useEffect(() => {
+        if (!branchPickerOpen) return undefined
+        const onPointerDown = (event) => {
+          const target = event.target
+          if (branchPickerRef.current && branchPickerRef.current.contains(target)) return
+          if (branchAnchorRef.current && branchAnchorRef.current.contains(target)) return
+          setBranchPicker(null)
+        }
+        const onScroll = (event) => {
+          if (branchPickerRef.current && branchPickerRef.current.contains(event.target)) return
+          setBranchPicker(null)
+        }
+        const onResize = () => setBranchPicker(null)
+        document.addEventListener('pointerdown', onPointerDown)
+        document.addEventListener('scroll', onScroll, true)
+        window.addEventListener('resize', onResize)
+        return () => {
+          document.removeEventListener('pointerdown', onPointerDown)
+          document.removeEventListener('scroll', onScroll, true)
+          window.removeEventListener('resize', onResize)
+        }
+      }, [branchPickerOpen])
+
       const openUpdate = useCallback(async (project) => {
         if (!project.local?.exists) {
           setActionError({ id: project.id, message: t('row.pathMissing') })
@@ -1821,18 +1945,6 @@ window.__ModuleLoader__.load({
       }, [client, t])
 
       // --- 凭证 ------------------------------------------------------------
-      const loadCredentials = useCallback(async () => {
-        setCredentialsLoading(true)
-        setCredentialsError(null)
-        try {
-          setCredentialsData(await requestData('credentials'))
-        } catch (error) {
-          setCredentialsError(errorText(t, error))
-        } finally {
-          setCredentialsLoading(false)
-        }
-      }, [t])
-
       const openCredentials = useCallback(() => {
         setCredentialsOpen(true)
         setCredentialNotice(null)
@@ -1848,6 +1960,7 @@ window.__ModuleLoader__.load({
         setCredentialNotice(null)
         setCredentialTestResults({})
         setCredentialConfirmHost(null)
+        setEditingCredentialHost(null)
       }, [])
 
       const toggleForm = useCallback(() => {
@@ -1881,6 +1994,7 @@ window.__ModuleLoader__.load({
           const target = event.target
           if (popoverRef.current && popoverRef.current.contains(target)) return
           if (deployHeadRef.current && deployHeadRef.current.contains(target)) return
+          if (credentialsTriggerRef.current && credentialsTriggerRef.current.contains(target)) return
           if (formOpen) closeForm()
           else closeCredentials()
         }
@@ -1910,6 +2024,10 @@ window.__ModuleLoader__.load({
           setCredentialToken('')
           setCredentialsData(result)
           setCredentialNotice(t('cred.saved'))
+          if (editingCredentialHost !== null) {
+            setEditingCredentialHost(null)
+            setCredentialHost('')
+          }
           store.load(true).catch(() => {})
         } catch (error) {
           setCredentialToken('')
@@ -1917,7 +2035,30 @@ window.__ModuleLoader__.load({
         } finally {
           setCredentialSaving(false)
         }
-      }, [credentialHost, credentialSaving, credentialToken, t])
+      }, [credentialHost, credentialSaving, credentialToken, editingCredentialHost, t])
+
+      const startEditCredential = useCallback((host) => {
+        setEditingCredentialHost(host)
+        setCredentialHost(host)
+        setCredentialToken('')
+        setCredentialFormError(null)
+        setCredentialNotice(null)
+        setCredentialConfirmHost(null)
+      }, [])
+
+      const cancelEditCredential = useCallback(() => {
+        setEditingCredentialHost(null)
+        setCredentialHost('')
+        setCredentialToken('')
+        setCredentialFormError(null)
+        setCredentialNotice(null)
+      }, [])
+
+      useEffect(() => {
+        if (editingCredentialHost !== null && tokenInputRef.current) {
+          tokenInputRef.current.focus()
+        }
+      }, [editingCredentialHost])
 
       const removeCredential = useCallback(async (host) => {
         setCredentialRemovingHost(host)
@@ -1933,13 +2074,18 @@ window.__ModuleLoader__.load({
             delete next[host]
             return next
           })
+          if (editingCredentialHost === host) {
+            setEditingCredentialHost(null)
+            setCredentialHost('')
+            setCredentialToken('')
+          }
           store.load(true).catch(() => {})
         } catch (error) {
           setCredentialFormError(errorText(t, error))
         } finally {
           setCredentialRemovingHost(null)
         }
-      }, [t])
+      }, [editingCredentialHost, t])
 
       const testCredential = useCallback(async (host) => {
         setCredentialTestingHost(host)
@@ -1959,7 +2105,7 @@ window.__ModuleLoader__.load({
 
       // --- 端口：复制 / 停止 ----------------------------------------------
       const copy = useCallback((item) => {
-        const text = item.url !== null && item.url !== undefined ? item.url : `localhost:${item.port}`
+        const text = portCopyText(item)
         const clip = typeof navigator !== 'undefined' ? navigator.clipboard : undefined
         if (clip === undefined) {
           flash(t('ports.noClipboard'), 'error')
@@ -2012,28 +2158,22 @@ window.__ModuleLoader__.load({
         const local = project.local ?? {}
         const latest = project.latest ?? {}
         const update = project.update ?? {}
-        const running = project.running ?? {}
         const projectServices = Array.isArray(project.services) ? project.services : []
         const errors = (Array.isArray(project.errors) ? project.errors : [])
           .filter(error => error.scope === 'path' || error.scope === 'compose')
-        const dependencies = Array.isArray(running.dependencies)
-          ? running.dependencies
-          : projectServices
-            .filter(service => service.kind !== 'init' && service.name !== running.primaryService)
-            .map(service => ({
-              name: service.name,
-              state: service.state,
-              health: service.health,
-              completed: service.completed,
-              failed: service.failed,
-              exitCode: service.exitCode,
-            }))
+        const deploymentServices = projectServices.filter(service => (
+          service.kind !== 'init' || service.failed
+        ))
         const pending = pendingUpdateId === project.id
         const checking = checkingId === project.id
         const removing = removingId === project.id
         const confirmRemove = confirmRemoveId === idKey
 
         const avatarText = String(project.name || '?').trim().charAt(0).toUpperCase() || '?'
+        const checkedAtMs = Date.parse(project.checkedAt || '')
+        const checkedAtText = Number.isFinite(checkedAtMs)
+          ? fmt(t('time.updated'), { time: clockTime(checkedAtMs) })
+          : ''
 
         const headMain = h('button', {
           type: 'button',
@@ -2048,6 +2188,12 @@ window.__ModuleLoader__.load({
               h('span', { className: 'lsp-project-name' }, project.name),
               state.text
                 ? h('span', { className: `lsp-pill lsp-pill--${state.tone}` }, state.text)
+                : null,
+              checkedAtText
+                ? h('span', {
+                  className: 'lsp-project-updated',
+                  title: new Date(checkedAtMs).toLocaleString(),
+                }, checkedAtText)
                 : null),
             project.repoUrl
               ? h('span', { className: 'lsp-project-repo', title: project.repoUrl }, project.repoUrl)
@@ -2083,43 +2229,31 @@ window.__ModuleLoader__.load({
           }, h(ExternalLinkIcon), h('span', null, t('row.view')))
           : h('span', { className: 'lsp-emptyvalue' }, '—')
 
-        const addressEntries = (Array.isArray(running.addresses) ? running.addresses : [])
-          .map(entry => (typeof entry === 'string' ? { url: entry, kind: 'local' } : entry))
-          .filter(entry => entry && typeof entry.url === 'string' && entry.url !== '')
-        const addresses = addressEntries.length > 0
-          ? addressEntries
-          : running.address
-            ? [{ url: running.address, kind: 'local' }]
-            : []
-        const addressContent = addresses.length > 0
-          ? h('div', { className: 'lsp-address-list' },
-            addresses.map(entry => h('a', {
-              className: 'lsp-address-link',
-              key: entry.url,
-              href: entry.url,
-              target: '_blank',
-              rel: 'noreferrer',
-            },
-              h('span', { className: 'lsp-address-kind' }, addressChipLabel(t, entry)),
-              h('span', { className: 'lsp-address-text' }, entry.url),
-              h(ExternalLinkIcon))))
-          : h('span', { className: 'lsp-emptyvalue' }, t('row.noAddress'))
-
-        const dependencyContent = dependencies.length > 0
+        const deploymentServiceContent = deploymentServices.length > 0
           ? h('div', { className: 'lsp-dep-list' },
-            dependencies.map(dependency => h('span', {
-              className: 'lsp-dep-chip',
-              key: dependency.name,
-            },
-              h(StateDot, {
-                state: dependency.state,
-                completed: dependency.completed,
-                failed: dependency.failed,
-                health: dependency.health,
-              }),
-              h('span', { className: 'lsp-dep-name' }, dependency.name),
-              h('span', { className: 'lsp-dep-state' }, serviceStateText(dependency, t)))))
-          : h('span', { className: 'lsp-emptyvalue' }, t('row.noDependencies'))
+            deploymentServices.map((service) => {
+              const focusKey = `${project.id}:${service.name}`
+              const focused = portFocus !== null && portFocus.key === focusKey
+              return h('button', {
+                type: 'button',
+                className: focused
+                  ? 'lsp-dep-chip lsp-dep-chip--button lsp-dep-chip--active'
+                  : 'lsp-dep-chip lsp-dep-chip--button',
+                key: service.name,
+                title: fmt(t('row.servicePortHint'), { service: service.name || '' }),
+                'aria-pressed': focused ? 'true' : 'false',
+                onClick: () => locateServicePorts(project, service),
+              },
+                h(StateDot, {
+                  state: service.state,
+                  completed: service.completed,
+                  failed: service.failed,
+                  health: service.health,
+                }),
+                h('span', { className: 'lsp-dep-name' }, service.name),
+                h('span', { className: 'lsp-dep-state' }, serviceStateText(service, t)))
+            }))
+          : h('span', { className: 'lsp-emptyvalue' }, t('row.noDeploymentServices'))
 
         const release = update.release ?? {}
         const releaseStatusText = latest.error ? t('row.checkFailed') : releaseStateText(update, t)
@@ -2153,26 +2287,89 @@ window.__ModuleLoader__.load({
         const hasCommitInfo = Boolean(
           commit.deployedCommitShort || commit.deployedUnresolved || commit.baseline,
         )
-        const baselineSuggestions = Array.isArray(branchSuggestions[project.id])
-          ? branchSuggestions[project.id]
-          : []
         const currentBaseline = commit.baseline || 'main'
-        const baselineOptions = [...new Set([currentBaseline, 'main', ...baselineSuggestions])]
-          .filter(Boolean)
-          .sort((left, right) => (
-            left === 'main' ? -1 : right === 'main' ? 1 : left.localeCompare(right)
-          ))
+        const baselineOptions = baselineBranchOptions(project, branchSuggestions)
         const savingBranch = baselineSaving?.id === project.id ? baselineSaving.branch : null
+        const pickerOpen = branchPicker !== null && String(branchPicker.projectId) === idKey
+        const pickerView = pickerOpen ? branchPickerView : null
+        const baselineValue = pickerOpen ? branchPicker.query : (savingBranch || currentBaseline)
 
         const baselineCell = h('div', { className: 'lsp-block' },
           h('span', { className: 'lsp-block-label' }, t('row.baseline')),
           h('div', { className: 'lsp-block-line' },
-            h('select', {
-              className: 'lsp-select',
-              value: savingBranch || currentBaseline,
-              disabled: Boolean(baselineSaving),
-              onChange: event => selectBaseline(project.id, event.target.value),
-            }, baselineOptions.map(name => h('option', { key: name, value: name }, name))),
+            h('div', { className: 'lsp-branch-control' },
+              h('input', {
+                type: 'text',
+                role: 'combobox',
+                className: 'lsp-branch-input',
+                value: baselineValue,
+                disabled: Boolean(baselineSaving),
+                autoComplete: 'off',
+                autoCapitalize: 'none',
+                autoCorrect: 'off',
+                spellCheck: false,
+                placeholder: t('row.branchSearchPlaceholder'),
+                'aria-label': t('row.baseline'),
+                'aria-expanded': pickerOpen ? 'true' : 'false',
+                'aria-controls': pickerOpen ? 'lsp-branch-listbox' : undefined,
+                'aria-autocomplete': 'list',
+                'aria-activedescendant': pickerOpen && pickerView && pickerView.activeIndex >= 0
+                  ? `lsp-branch-option-${pickerView.activeIndex}`
+                  : undefined,
+                onFocus: event => {
+                  if (baselineSaving || pickerOpen) return
+                  openBranchPicker(project, event.currentTarget, savingBranch || currentBaseline, baselineOptions)
+                },
+                onClick: event => {
+                  if (baselineSaving) return
+                  if (!pickerOpen) {
+                    openBranchPicker(project, event.currentTarget, savingBranch || currentBaseline, baselineOptions)
+                  }
+                  event.currentTarget.select()
+                },
+                onChange: (event) => {
+                  const query = event.target.value
+                  setBranchPicker(current => {
+                    if (current === null || String(current.projectId) !== idKey) return current
+                    return { ...current, query, filtering: true, activeIndex: 0 }
+                  })
+                },
+                onKeyDown: (event) => {
+                  if (event.key === 'Escape') {
+                    if (!pickerOpen) return
+                    event.preventDefault()
+                    setBranchPicker(null)
+                    return
+                  }
+                  if (event.key === 'Tab') {
+                    if (pickerOpen) setBranchPicker(null)
+                    return
+                  }
+                  if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+                    event.preventDefault()
+                    if (!pickerOpen) {
+                      openBranchPicker(project, event.currentTarget, savingBranch || currentBaseline, baselineOptions)
+                      return
+                    }
+                    const count = pickerView ? pickerView.filtered.length : 0
+                    if (count === 0) return
+                    const delta = event.key === 'ArrowDown' ? 1 : -1
+                    setBranchPicker(current => {
+                      if (current === null) return current
+                      const active = Math.min(Math.max(current.activeIndex, 0), count - 1)
+                      return { ...current, activeIndex: (active + delta + count) % count }
+                    })
+                    return
+                  }
+                  if (event.key === 'Enter' && pickerOpen && pickerView && pickerView.filtered.length > 0) {
+                    event.preventDefault()
+                    const active = pickerView.activeIndex >= 0 ? pickerView.activeIndex : 0
+                    chooseBranch(project.id, pickerView.filtered[active])
+                  }
+                },
+              }),
+              h('span', { className: 'lsp-branch-caret', 'aria-hidden': 'true' },
+                h(Chevron, { open: pickerOpen, size: 12 }))),
             h('span', { className: 'lsp-mono' }, commit.baselineCommitShort || '—'),
             commit.baselineCommitDate
               ? h('span', { className: 'lsp-muted' }, relativeTime(t, commit.baselineCommitDate))
@@ -2203,11 +2400,8 @@ window.__ModuleLoader__.load({
 
         const detailBand = h('div', { className: 'lsp-band lsp-band--detail' },
           h('div', { className: 'lsp-block' },
-            h('span', { className: 'lsp-block-label' }, t('row.address')),
-            addressContent),
-          h('div', { className: 'lsp-block' },
-            h('span', { className: 'lsp-block-label' }, t('row.dependencies')),
-            dependencyContent))
+            h('span', { className: 'lsp-block-label' }, t('row.deploymentServices')),
+            deploymentServiceContent))
 
         const errorNotice = errors.length > 0
           ? h('div', { className: 'lsp-alert lsp-alert--error', role: 'alert' },
@@ -2250,9 +2444,13 @@ window.__ModuleLoader__.load({
           ? h('div', { className: 'lsp-oplog', role: 'region', 'aria-label': t('row.operationLogHint') },
             operationLog.map((entry, index) => {
               const text = operationText(entry)
+              const credentialText = operationCredentialText(entry, t)
               return h('div', { className: 'lsp-oplog-line', key: `${entry.at ?? 0}-${index}` },
                 h('span', { className: 'lsp-oplog-time' }, clockTime(entry.at)),
                 h('span', { className: 'lsp-oplog-kind' }, entry.kind === 'git' ? 'git' : 'api'),
+                credentialText
+                  ? h('span', { className: 'lsp-oplog-cred' }, credentialText)
+                  : null,
                 h('span', {
                   className: 'lsp-oplog-text',
                   title: entry.error ? `${text}\n${entry.error}` : text,
@@ -2433,6 +2631,11 @@ window.__ModuleLoader__.load({
                       h('button', {
                         type: 'button',
                         className: 'lsp-btn lsp-btn--ghost lsp-btn--small',
+                        onClick: () => startEditCredential(entry.host),
+                      }, t('cred.edit')),
+                      h('button', {
+                        type: 'button',
+                        className: 'lsp-btn lsp-btn--ghost lsp-btn--small',
                         disabled: testing,
                         onClick: () => testCredential(entry.host),
                       }, testing ? t('cred.testing') : t('cred.test')),
@@ -2471,6 +2674,16 @@ window.__ModuleLoader__.load({
             ? h('p', { className: 'lsp-form-error', role: 'alert' }, credentialFormError)
             : null,
           h('form', { className: 'lsp-cred-form', onSubmit: submitCredential },
+            editingCredentialHost !== null
+              ? h('div', { className: 'lsp-cred-editbar' },
+                h('p', { className: 'lsp-hint' },
+                  fmt(t('cred.editing'), { host: editingCredentialHost })),
+                h('button', {
+                  type: 'button',
+                  className: 'lsp-btn lsp-btn--ghost lsp-btn--small',
+                  onClick: cancelEditCredential,
+                }, t('cred.cancelEdit')))
+              : null,
             h('div', { className: 'lsp-form-grid' },
               h('label', { className: 'lsp-field' },
                 h('span', null, t('cred.host')),
@@ -2482,7 +2695,8 @@ window.__ModuleLoader__.load({
                   spellCheck: false,
                   value: credentialHost,
                   placeholder: t('cred.hostPlaceholder'),
-                  autoFocus: true,
+                  readOnly: editingCredentialHost !== null,
+                  autoFocus: editingCredentialHost === null,
                   onChange: event => setCredentialHost(event.target.value),
                 })),
               h('label', { className: 'lsp-field' },
@@ -2494,8 +2708,11 @@ window.__ModuleLoader__.load({
                   autoCorrect: 'off',
                   spellCheck: false,
                   name: 'dsh-local-server-panel-token',
+                  ref: tokenInputRef,
                   value: credentialToken,
-                  placeholder: t('cred.tokenPlaceholder'),
+                  placeholder: editingCredentialHost !== null
+                    ? t('cred.tokenEditPlaceholder')
+                    : t('cred.tokenPlaceholder'),
                   onChange: event => setCredentialToken(event.target.value),
                 }))),
             h('p', { className: 'lsp-hint' }, t('cred.tokenHint')),
@@ -2504,7 +2721,11 @@ window.__ModuleLoader__.load({
                 type: 'submit',
                 className: 'lsp-btn lsp-btn--primary',
                 disabled: credentialSaving,
-              }, credentialSaving ? t('cred.saving') : t('cred.save')))),
+              }, credentialSaving
+                ? t('cred.saving')
+                : editingCredentialHost !== null
+                  ? t('cred.update')
+                  : t('cred.save')))),
           credentialsData && !credentialList.some(entry => entry.host === 'github.com')
             ? h('p', { className: 'lsp-hint' },
               credentialsData.environmentFallback?.available
@@ -2528,13 +2749,11 @@ window.__ModuleLoader__.load({
       }, [loadPorts])
 
       // --- 端口派生数据 ----------------------------------------------------
-      const updateCount = projects.filter(isUpdateAvailable).length
       const services = Array.isArray(ports?.services) ? ports.services : []
       const totals = (ports && ports.totals) || {
         ports: services.length,
         web: services.filter(item => item.web === true).length,
       }
-      const lastUpdated = Math.max(snapshot.lastFetchedAt || 0, portsLoadedAt || 0)
 
       const visibleServices = useMemo(() => {
         const needle = query.trim().toLowerCase()
@@ -2548,52 +2767,74 @@ window.__ModuleLoader__.load({
             item.user || '',
             item.cwd || '',
             item.url || '',
+            Array.isArray(item.urls) ? item.urls.join(' ') : '',
+            Array.isArray(item.hosts) ? item.hosts.join(' ') : '',
             (item.http && item.http.title) || '',
             (item.docker && item.docker.container) || '',
           ].some(field => String(field).toLowerCase().includes(needle))
         })
       }, [services, onlyWeb, query])
 
-      const associations = useMemo(() => {
-        const map = buildAssociationMap(ports, services)
-        // Host 未返回 associations 时，按进程工作目录兜底匹配项目本地目录，
-        // 与 ports.js 中 associate() 的 cwd 规则保持一致。
-        if (map.size > 0) return map
-        for (const item of services) {
-          if (!item || typeof item.cwd !== 'string' || item.cwd === '') continue
-          const cwd = item.cwd.replace(/\/+$/, '')
-          for (const project of projects) {
-            const base = typeof project.localPath === 'string'
-              ? project.localPath.trim().replace(/\/+$/, '')
-              : ''
-            if (base === '') continue
-            if (cwd === base || cwd.startsWith(`${base}/`)) {
-              const port = Number(item.port)
-              if (Number.isFinite(port)) map.set(port, String(project.id))
-              break
-            }
-          }
-        }
-        return map
-      }, [ports, services, projects])
-      const projectsById = useMemo(
-        () => new Map(projects.map(project => [String(project.id), project])),
-        [projects],
-      )
-      const projectOrder = useMemo(
-        () => new Map(projects.map((project, index) => [String(project.id), index])),
-        [projects],
-      )
       const groups = useMemo(
-        () => buildPortGroups(visibleServices, effectiveMode, {
-          t,
-          projectsById,
-          projectOrder,
-          associations,
-        }),
-        [visibleServices, effectiveMode, t, projectsById, projectOrder, associations],
+        () => buildPortGroups(visibleServices, mode, t),
+        [visibleServices, mode, t],
       )
       const searching = query.trim() !== ''
+
+      const portAssociations = useMemo(() => {
+        const map = new Map()
+        for (const entry of Array.isArray(ports?.associations) ? ports.associations : []) {
+          const port = Number(entry?.port)
+          if (Number.isInteger(port) && port > 0) map.set(port, entry)
+        }
+        return map
+      }, [ports])
+
+      /**
+       * 点击部署服务 chip：右栏切到「按服务」分组，展开命中分组、高亮并滚动到
+       * 与该服务匹配的本机端口；再次点击同一服务取消定位。
+       */
+      const locateServicePorts = (project, service) => {
+        const key = `${project?.id}:${service?.name}`
+        if (portFocus !== null && portFocus.key === key) {
+          setPortFocus(null)
+          return
+        }
+        const matched = serviceLocalPorts(service, project?.id, services, portAssociations)
+        const ports = matched
+          .map(item => Number(item?.port))
+          .filter(port => Number.isInteger(port) && port > 0)
+        if (ports.length === 0) {
+          setPortFocus(null)
+          flash(fmt(t('row.servicePortNotFound'), { service: service?.name || '' }), 'error')
+          return
+        }
+        setQuery('')
+        setMode('service')
+        if (onlyWeb && matched.some(item => item?.web !== true)) setOnlyWeb(false)
+        const groupKeys = new Set()
+        for (const item of matched) {
+          const identity = serviceIdentity(item)
+          groupKeys.add(identity === null ? UNKNOWN_SERVICE : identity.name)
+        }
+        setCollapsedGroups((current) => {
+          const next = { ...current }
+          for (const groupKey of groupKeys) next[`service:${groupKey}`] = false
+          return next
+        })
+        setPortFocus({ key, ports })
+      }
+
+      useEffect(() => {
+        if (portFocus === null) return undefined
+        const first = portFocus.ports[0]
+        if (!Number.isInteger(first)) return undefined
+        const target = document.getElementById(`lsp-port-${first}`)
+        if (target && typeof target.scrollIntoView === 'function') {
+          target.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
+        }
+        return undefined
+      }, [portFocus])
 
       // --- 端口行 ----------------------------------------------------------
       const renderPort = (item) => {
@@ -2603,15 +2844,19 @@ window.__ModuleLoader__.load({
         const confirming = confirmKey === portKey
         const forcing = forceKey === portKey
         const portBusy = busyKey === portKey
+        const urls = portUrls(item)
+        const primaryUrl = urls[0] ?? null
+        const endpoints = portEndpoints(item)
+        const copyText = portCopyText(item)
 
         const actions = [h('button', {
           key: 'copy',
           type: 'button',
           className: 'lsp-btn lsp-btn--small',
           'aria-label': fmt(t('ports.ariaCopy'), { port: item.port }),
-          title: item.url !== null && item.url !== undefined
-            ? fmt(t('ports.tooltipCopyUrl'), { url: item.url })
-            : fmt(t('ports.tooltipCopyPort'), { port: item.port }),
+          title: primaryUrl
+            ? fmt(t('ports.tooltipCopyUrl'), { url: primaryUrl })
+            : fmt(t('ports.tooltipCopyPort'), { text: copyText }),
           onClick: () => copy(item),
         }, t('ports.copy'))]
 
@@ -2676,12 +2921,13 @@ window.__ModuleLoader__.load({
           hint = h('div', { className: 'lsp-port-hint lsp-port-hint--warn' }, t('ports.forceHint'))
         }
 
-        const addresses = Array.isArray(item.addresses) ? item.addresses : []
-
+        const focused = portFocus !== null && portFocus.ports.includes(Number(item.port))
         return h('div', {
           key: portKey,
-          className: 'lsp-port-row',
+          id: `lsp-port-${item.port}`,
+          className: focused ? 'lsp-port-row lsp-port-row--focus' : 'lsp-port-row',
           'data-self': item.self === true ? 'true' : undefined,
+          'data-focus': focused ? 'true' : undefined,
         },
           h('div', { className: 'lsp-port-main' },
             h('div', { className: 'lsp-port-line' },
@@ -2700,14 +2946,16 @@ window.__ModuleLoader__.load({
               item.self === true
                 ? h('span', { className: 'lsp-chip', title: t('ports.dshSelfTitle') }, t('ports.dshSelf'))
                 : null),
-            item.url === null || item.url === undefined
+            urls.length === 0
               ? null
-              : h('button', {
-                type: 'button',
-                className: 'lsp-url',
-                title: fmt(t('ports.tooltipOpen'), { url: item.url }),
-                onClick: () => window.open(item.url, '_blank', 'noopener,noreferrer'),
-              }, item.url),
+              : h('div', { className: 'lsp-url-list' },
+                urls.map(url => h('button', {
+                  key: url,
+                  type: 'button',
+                  className: 'lsp-url',
+                  title: fmt(t('ports.tooltipOpen'), { url }),
+                  onClick: () => window.open(url, '_blank', 'noopener,noreferrer'),
+                }, url))),
             h('div', { className: 'lsp-port-meta' },
               item.process ? h('span', null, `${t('ports.metaProcess')} `, h('b', null, item.process)) : null,
               item.pid === null || item.pid === 0
@@ -2716,17 +2964,17 @@ window.__ModuleLoader__.load({
               item.user ? h('span', null, `${t('ports.metaUser')} `, h('b', null, item.user)) : null,
               item.uptime ? h('span', null, `${t('ports.metaUptime')} `, h('b', { className: 'lsp-mono' }, item.uptime)) : null,
               http && http.server ? h('span', null, `${t('ports.metaServer')} `, h('b', null, http.server)) : null,
-              addresses.length > 0 ? h('span', { className: 'lsp-mono' }, addresses.join(' · ')) : null),
+              endpoints.length > 0 ? h('span', { className: 'lsp-mono' }, endpoints.join(' · ')) : null),
             item.command ? h('div', { className: 'lsp-port-cmd', title: item.command }, item.command) : null,
             hint),
           h('div', { className: 'lsp-port-actions' },
-            item.url === null || item.url === undefined
+            primaryUrl === null
               ? null
               : h('button', {
                 type: 'button',
                 className: 'lsp-btn lsp-btn--primary lsp-btn--small',
-                'aria-label': fmt(t('ports.ariaOpen'), { url: item.url }),
-                onClick: () => window.open(item.url, '_blank', 'noopener,noreferrer'),
+                'aria-label': fmt(t('ports.ariaOpen'), { url: primaryUrl }),
+                onClick: () => window.open(primaryUrl, '_blank', 'noopener,noreferrer'),
               }, t('ports.open')),
             actions))
       }
@@ -2768,7 +3016,7 @@ window.__ModuleLoader__.load({
             : null))
       } else {
         for (const group of groups) {
-          const collapseKey = `${effectiveMode}:${group.key}`
+          const collapseKey = `${mode}:${group.key}`
           // 分组默认折叠；搜索时自动展开命中结果。localStorage 里只记录用户主动展开的组。
           const folded = !searching && collapsedGroups[collapseKey] !== false
           portsBody.push(h('button', {
@@ -2806,25 +3054,24 @@ window.__ModuleLoader__.load({
           : !pageVisible
             ? t('stats.autorefresh.hidden')
             : t('stats.autorefresh.active')
+      const withUpdatedTime = (text, timestamp) => timestamp > 0
+        ? `${text} · ${fmt(t('time.updated'), { time: clockTime(timestamp) })}`
+        : text
 
       const header = h('div', { className: 'lsp-header' },
         h('div', { className: 'lsp-heading' },
           h('h1', null, t('page.title')),
-          h('p', null, t('page.subtitle'))),
-        h('div', { className: 'lsp-header-actions' },
-          lastUpdated > 0
-            ? h('span', { className: 'lsp-updated' },
-              fmt(t('page.updated'), { time: clockTime(lastUpdated) }))
-            : null,
-          h('button', {
-            type: 'button',
-            className: 'lsp-btn lsp-btn--ghost',
-            disabled: refreshing,
-            onClick: () => void refreshAll(),
-          },
-            h(RefreshIcon),
-            h('span', null, refreshing ? t('page.refreshing') : t('page.refresh')))))
+          h('p', null, t('page.subtitle'))))
 
+      const credentialCount = credentialsData === null ? null : credentialList.length
+      const credentialHint = credentialCount === null
+        ? (credentialsError ? t('stats.credentials.hint') : t('row.fetching'))
+        : credentialCount === 0
+          ? (credentialsData?.environmentFallback?.available
+              ? t('stats.credentials.env')
+              : t('stats.credentials.anonymous'))
+          : t('stats.credentials.hint')
+      const autoHint = withUpdatedTime(autoStatus, portsLoadedAt)
       const stats = h('div', { className: 'lsp-stats' },
         h(StatCard, {
           label: t('stats.deployments'),
@@ -2832,11 +3079,13 @@ window.__ModuleLoader__.load({
           hint: fmt(t('stats.deployments.hint'), { count: projects.length }),
         }),
         h(StatCard, {
-          label: t('stats.versions'),
-          value: String(updateCount),
-          hint: updateCount > 0
-            ? fmt(t('stats.versions.hint'), { count: updateCount })
-            : t('stats.versions.none'),
+          label: t('stats.credentials'),
+          value: credentialCount === null ? '—' : String(credentialCount),
+          hint: credentialHint,
+          pressed: credentialsOpen,
+          title: t('stats.credentials.hint'),
+          buttonRef: credentialsTriggerRef,
+          onClick: toggleCredentials,
         }),
         h(StatCard, {
           label: t('stats.web'),
@@ -2849,10 +3098,22 @@ window.__ModuleLoader__.load({
         h(StatCard, {
           label: t('stats.autorefresh'),
           value: fmt(t('stats.autorefresh.hint'), { seconds: Math.round(REFRESH_MS / 1000) }),
-          hint: autoStatus,
+          hint: autoHint,
           pressed: auto,
           onClick: () => setAuto(value => !value),
         }))
+      const statsRow = h('div', { className: 'lsp-stats-wrap' },
+        stats,
+        credentialsOpen
+          ? h('div', {
+            id: 'lsp-deploy-popover',
+            key: 'credentials',
+            className: 'lsp-popover lsp-popover--stats',
+            role: 'dialog',
+            'aria-label': t('cred.title'),
+            ref: popoverRef,
+          }, credentialsCard)
+          : null)
 
       const refreshError = snapshot.error && data
         ? h('div', { className: 'lsp-alert lsp-alert--error', role: 'alert' },
@@ -2906,22 +3167,12 @@ window.__ModuleLoader__.load({
         ? h('div', { className: 'lsp-project-list' }, projects.map(renderProject))
         : null
 
-      const activePanel = formOpen ? 'form' : credentialsOpen ? 'credentials' : null
-      const activePanelLabel = formOpen ? t('form.title') : credentialsOpen ? t('cred.title') : ''
-
       const deploymentsColumn = h('section', { className: 'lsp-deployments' },
         h('div', { className: 'lsp-deployments-head', ref: deployHeadRef },
           h('div', { className: 'lsp-section-heading' },
             h('h2', { className: 'lsp-section-title' }, t('deploy.title')),
             h('span', { className: 'lsp-section-hint' }, t('deploy.hint'))),
           h('div', { className: 'lsp-section-actions' },
-            h('button', {
-              type: 'button',
-              className: 'lsp-btn lsp-btn--ghost lsp-panel-trigger',
-              'aria-expanded': credentialsOpen ? 'true' : 'false',
-              'aria-controls': 'lsp-deploy-popover',
-              onClick: toggleCredentials,
-            }, t('deploy.credentials')),
             h('button', {
               type: 'button',
               className: formOpen
@@ -2933,15 +3184,15 @@ window.__ModuleLoader__.load({
             },
               formOpen ? h(CloseIcon) : h(PlusIcon),
               h('span', null, formOpen ? t('form.cancel') : t('deploy.add')))),
-          activePanel
+          formOpen
             ? h('div', {
               id: 'lsp-deploy-popover',
-              key: activePanel,
+              key: 'form',
               className: 'lsp-popover',
               role: 'dialog',
-              'aria-label': activePanelLabel,
+              'aria-label': t('form.title'),
               ref: popoverRef,
-            }, formOpen ? form : credentialsCard)
+            }, form)
             : null),
         h('div', { className: 'lsp-deployments-body' },
           loadError,
@@ -2961,7 +3212,7 @@ window.__ModuleLoader__.load({
               key: entry.id,
               type: 'button',
               className: 'lsp-seg-btn',
-              'aria-pressed': effectiveMode === entry.id ? 'true' : 'false',
+              'aria-pressed': mode === entry.id ? 'true' : 'false',
               title: t(entry.hintKey),
               onClick: () => setMode(entry.id),
             }, t(entry.labelKey)))),
@@ -2992,6 +3243,47 @@ window.__ModuleLoader__.load({
             total: services.length,
           })))
 
+      const branchPickerNode = branchPicker !== null && branchPickerView !== null
+        ? h('div', {
+          className: 'lsp-branch-popover',
+          ref: branchPickerRef,
+          style: {
+            left: branchPicker.left,
+            top: branchPicker.top,
+            bottom: branchPicker.bottom,
+            width: branchPicker.width,
+            maxHeight: branchPicker.maxHeight,
+          },
+        },
+          h('div', {
+            id: 'lsp-branch-listbox',
+            className: 'lsp-branch-list',
+            role: 'listbox',
+            'aria-label': t('row.baseline'),
+          },
+          branchPickerView.filtered.length === 0
+            ? h('div', { className: 'lsp-branch-empty' }, t('row.branchNoMatch'))
+            : branchPickerView.filtered.map((name, index) => {
+              const selected = name === branchPickerView.currentBaseline
+              const active = index === branchPickerView.activeIndex
+              return h('button', {
+                type: 'button',
+                key: name,
+                id: `lsp-branch-option-${index}`,
+                role: 'option',
+                className: active ? 'lsp-branch-option lsp-branch-option--active' : 'lsp-branch-option',
+                'aria-selected': selected ? 'true' : 'false',
+                title: name,
+                onMouseDown: event => event.preventDefault(),
+                onMouseEnter: () => setBranchPicker(current => {
+                  if (current === null || current.activeIndex === index) return current
+                  return { ...current, activeIndex: index }
+                }),
+                onClick: () => chooseBranch(branchPickerView.project.id, name),
+              }, name)
+            })))
+        : null
+
       const toastNode = toast === null
         ? null
         : h('div', {
@@ -3001,6 +3293,7 @@ window.__ModuleLoader__.load({
 
       return h('div', {
         className: 'lsp-root',
+        ref: rootRef,
         role: 'region',
         'aria-label': t('panel.label'),
       },
@@ -3009,8 +3302,9 @@ window.__ModuleLoader__.load({
           header,
           refreshError,
           actionErrorNotice,
-          stats,
+          statsRow,
           h('div', { className: 'lsp-body' }, deploymentsColumn, portsColumn)),
+        branchPickerNode,
         toastNode)
     }
 
@@ -3103,13 +3397,13 @@ body[data-ds-dark-theme] .lsp-ports {
   height: 100%;
   min-height: 0;
   overflow: auto;
-  padding: 16px clamp(20px, 3vw, 40px) 16px;
+  padding: 10px clamp(20px, 3vw, 40px) 16px;
 }
 /* 除双栏主体外都是固定高度，禁止 flex 收缩，避免展开卡片时标题区被压缩。 */
 .lsp-content > * { flex: 0 0 auto; }
 .lsp-content > .lsp-body { flex: 1 1 auto; }
 [data-platform='darwin'] .lsp-content {
-  padding-top: calc(16px + var(--dsh-frame-top-clearance, 0px));
+  padding-top: calc(10px + var(--dsh-frame-top-clearance, 0px));
 }
 /* 滚动条始终预留槽位，避免出现/消失时宽度变化导致布局抖动。 */
 .lsp-content,
@@ -3140,12 +3434,7 @@ body[data-ds-dark-theme] .lsp-ports {
   background-clip: padding-box;
 }
 .lsp-header {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 12px 16px;
-  margin-bottom: 18px;
+  margin-bottom: 14px;
 }
 .lsp-heading { min-width: 0; }
 .lsp-heading h1 {
@@ -3160,18 +3449,6 @@ body[data-ds-dark-theme] .lsp-ports {
   color: var(--dsw-alias-label-secondary);
   font-size: 12px;
   line-height: 19px;
-}
-.lsp-header-actions {
-  display: flex;
-  flex: none;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 10px;
-}
-.lsp-updated {
-  color: var(--dsw-alias-label-tertiary);
-  font-size: 11.5px;
-  font-variant-numeric: tabular-nums;
 }
 
 .lsp-btn {
@@ -3243,6 +3520,8 @@ body[data-ds-dark-theme] .lsp-ports {
 }
 .lsp-inline-icon { flex: none; }
 
+.lsp-stats-wrap { position: relative; margin-bottom: 20px; }
+.lsp-stats-wrap .lsp-stats { margin-bottom: 0; }
 .lsp-stats {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -3439,6 +3718,14 @@ body[data-ds-dark-theme] .lsp-stats {
   line-height: 21px;
   overflow-wrap: anywhere;
 }
+.lsp-project-updated {
+  flex: none;
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 11px;
+  line-height: 16px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
 .lsp-project-repo,
 .lsp-project-path {
   overflow: hidden;
@@ -3543,54 +3830,93 @@ body[data-ds-dark-theme] .lsp-stats {
   white-space: nowrap;
 }
 .lsp-ghostlink:hover { background: var(--dsw-alias-interactive-bg-hover); }
-.lsp-select {
-  min-width: 140px;
-  max-width: 240px;
+.lsp-branch-control {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  width: 184px;
+  max-width: 100%;
+}
+.lsp-branch-input {
+  width: 100%;
   height: 27px;
-  padding: 0 7px;
+  padding: 0 24px 0 7px;
   border: 1px solid var(--dsw-alias-border-l1);
   border-radius: 7px;
   background: var(--dsw-alias-bg-base);
   color: var(--dsw-alias-label-primary);
+  font: inherit;
   font-size: 11.5px;
+  text-overflow: ellipsis;
 }
-.lsp-select:disabled { opacity: 0.6; }
-.lsp-select:focus-visible {
+.lsp-branch-input::placeholder { color: var(--dsw-alias-label-tertiary); }
+.lsp-branch-input:disabled { opacity: 0.6; }
+.lsp-branch-input:focus-visible {
   outline: 2px solid var(--dsw-alias-brand-primary);
   outline-offset: 1px;
 }
-.lsp-address-list { display: flex; flex-wrap: wrap; gap: 6px; min-width: 0; }
-.lsp-address-link {
+.lsp-branch-caret {
+  position: absolute;
+  right: 6px;
   display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  max-width: 100%;
-  height: 27px;
-  padding: 0 9px;
-  border: 1px solid var(--dsw-alias-border-l1);
-  border-radius: 7px;
-  background: var(--dsw-alias-bg-base);
-  color: var(--dsw-alias-brand-primary);
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  font-size: 11px;
-  line-height: 1;
-  text-decoration: none;
-}
-.lsp-address-link:hover { background: var(--dsw-alias-interactive-bg-hover); }
-.lsp-address-kind {
-  display: inline-flex;
-  flex: none;
-  align-items: center;
-  height: 17px;
-  padding: 0 5px;
-  border-radius: 999px;
-  background: var(--dsw-alias-bg-layer-2);
+  pointer-events: none;
   color: var(--dsw-alias-label-tertiary);
-  font-family: inherit;
-  font-size: 9.5px;
-  white-space: nowrap;
 }
-.lsp-address-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lsp-branch-popover {
+  position: absolute;
+  z-index: 30;
+  overflow: auto;
+  padding: 4px;
+  border: 1px solid color-mix(in srgb, var(--dsw-alias-border-l2) 82%, rgba(255, 255, 255, 0.4));
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--dsw-alias-bg-layer-1) 94%, var(--dsw-alias-bg-base));
+  box-shadow:
+    0 2px 6px rgba(15, 23, 42, 0.08),
+    0 10px 28px -10px rgba(15, 23, 42, 0.32);
+  font-size: 11.5px;
+}
+body[data-ds-dark-theme] .lsp-branch-popover {
+  border-color: rgba(255, 255, 255, 0.16);
+  background: color-mix(in srgb, var(--dsw-alias-bg-layer-1) 96%, var(--dsw-alias-bg-base));
+  box-shadow:
+    0 2px 8px rgba(0, 0, 0, 0.3),
+    0 12px 30px -12px rgba(0, 0, 0, 0.65);
+}
+.lsp-branch-list { display: flex; flex-direction: column; gap: 2px; }
+.lsp-branch-option {
+  appearance: none;
+  display: flex;
+  align-items: center;
+  width: 100%;
+  min-height: 27px;
+  padding: 4px 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--dsw-alias-label-primary);
+  font: inherit;
+  font-size: 11.5px;
+  line-height: 17px;
+  text-align: left;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.lsp-branch-option:hover,
+.lsp-branch-option--active { background: var(--dsw-alias-interactive-bg-hover); }
+.lsp-branch-option[aria-selected='true'] {
+  color: var(--dsw-alias-brand-primary);
+  font-weight: 600;
+}
+.lsp-branch-option:focus-visible {
+  outline: 2px solid var(--dsw-alias-brand-primary);
+  outline-offset: -2px;
+}
+.lsp-branch-empty {
+  padding: 7px 8px;
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 11.5px;
+  line-height: 17px;
+}
 .lsp-emptyvalue { color: var(--dsw-alias-label-tertiary); font-size: 11.5px; line-height: 27px; }
 .lsp-dep-list { display: flex; flex-wrap: wrap; gap: 6px; }
 .lsp-dep-chip {
@@ -3608,6 +3934,20 @@ body[data-ds-dark-theme] .lsp-stats {
 }
 .lsp-dep-name { font-weight: 500; }
 .lsp-dep-state { color: var(--dsw-alias-label-tertiary); }
+.lsp-dep-chip--button {
+  color: inherit;
+  font-family: inherit;
+  cursor: pointer;
+}
+.lsp-dep-chip--button:hover { background: var(--dsw-alias-interactive-bg-hover); }
+.lsp-dep-chip--button:focus-visible {
+  outline: 2px solid var(--dsw-alias-brand-primary);
+  outline-offset: 1px;
+}
+.lsp-dep-chip--active {
+  border-color: var(--dsw-alias-brand-primary);
+  background: color-mix(in srgb, var(--dsw-alias-brand-primary) 10%, transparent);
+}
 .lsp-dot {
   display: inline-block;
   flex: none;
@@ -3623,21 +3963,43 @@ body[data-ds-dark-theme] .lsp-stats {
 
 .lsp-project-foot {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
   padding-top: 12px;
   border-top: 1px solid var(--dsw-alias-border-l1);
 }
-.lsp-foot-left { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
-.lsp-foot-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-left: auto; }
+.lsp-foot-left {
+  display: flex;
+  flex: 1 1 auto;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  overflow: hidden;
+}
+.lsp-foot-left > .lsp-caption {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.lsp-foot-actions { display: flex; flex: none; flex-wrap: nowrap; align-items: center; gap: 6px; margin-left: auto; }
+.lsp-foot-actions > .lsp-btn { flex: none; }
+.lsp-foot-actions > .lsp-muted {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .lsp-oplog-toggle {
   display: inline-flex;
   align-items: center;
   gap: 4px;
   min-width: 0;
-  max-width: min(420px, 55vw);
+  max-width: 100%;
   height: 26px;
   padding: 0 8px;
   border: 1px solid var(--dsw-alias-border-l1);
@@ -3674,6 +4036,7 @@ body[data-ds-dark-theme] .lsp-stats {
 .lsp-oplog-line { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; min-width: 0; }
 .lsp-oplog-time, .lsp-oplog-kind { flex: none; color: var(--dsw-alias-label-tertiary); }
 .lsp-oplog-kind { min-width: 24px; }
+.lsp-oplog-cred { flex: none; color: var(--dsw-alias-state-warn-primary); white-space: nowrap; }
 .lsp-oplog-text {
   min-width: 0;
   overflow: hidden;
@@ -3846,6 +4209,22 @@ body[data-ds-dark-theme] .lsp-popover {
 .lsp-cred-result--error { color: var(--dsw-alias-state-error-primary); }
 .lsp-cred-notice { margin: 0; color: var(--dsw-alias-state-success-primary); font-size: 11.5px; }
 .lsp-cred-confirm { flex-basis: 100%; }
+.lsp-cred-editbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 10px;
+  padding: 8px 10px;
+  border: 1px solid color-mix(in srgb, var(--dsw-alias-state-warn-primary) 35%, transparent);
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--dsw-alias-state-warn-primary) 8%, transparent);
+}
+.lsp-cred-editbar .lsp-hint { flex: 1 1 auto; min-width: 0; }
+.lsp-field input:read-only {
+  background: color-mix(in srgb, var(--dsw-alias-bg-layer-2) 55%, transparent);
+  color: var(--dsw-alias-label-secondary);
+}
 .lsp-cred-form {
   display: grid;
   gap: 10px;
@@ -4079,6 +4458,11 @@ body[data-ds-dark-theme] .lsp-popover {
 .lsp-port-row[data-self='true'] {
   background: color-mix(in srgb, var(--dsw-alias-brand-primary) 7%, color-mix(in srgb, var(--dsw-alias-bg-base) 55%, transparent));
 }
+.lsp-port-row--focus {
+  border-color: var(--dsw-alias-brand-primary);
+  background: color-mix(in srgb, var(--dsw-alias-brand-primary) 9%, color-mix(in srgb, var(--dsw-alias-bg-base) 55%, transparent));
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--dsw-alias-brand-primary) 45%, transparent);
+}
 .lsp-port-main { flex: 1 1 240px; min-width: 0; display: flex; flex-direction: column; gap: 5px; }
 .lsp-port-line { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; min-width: 0; }
 .lsp-port-no {
@@ -4114,6 +4498,14 @@ body[data-ds-dark-theme] .lsp-popover {
   background: color-mix(in srgb, var(--dsw-alias-state-success-primary) 14%, transparent);
   border-color: color-mix(in srgb, var(--dsw-alias-state-success-primary) 35%, transparent);
   color: var(--dsw-alias-label-primary);
+}
+.lsp-url-list {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  min-width: 0;
+  max-width: 100%;
 }
 .lsp-url {
   align-self: flex-start;
