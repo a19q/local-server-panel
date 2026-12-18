@@ -1,12 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 
-import {
-  __internals,
-  associate,
-  createPortScanner,
-  stopPortProcess,
-} from '../ports.js'
+import { __internals, associate, createPortScanner, stopPortProcess } from '../ports.js'
 
 const {
   scan,
@@ -33,7 +28,13 @@ const LSOF_SAMPLE = [
 test('parseLsof extracts pid, family, address and port', () => {
   const rows = parseLsof(LSOF_SAMPLE)
   assert.equal(rows.length, 3)
-  assert.deepEqual(rows[0], { pid: 501, user: 'levi', family: 'IPv4', addr: '127.0.0.1', port: 3000 })
+  assert.deepEqual(rows[0], {
+    pid: 501,
+    user: 'levi',
+    family: 'IPv4',
+    addr: '127.0.0.1',
+    port: 3000,
+  })
   assert.equal(rows[1].addr, '*')
   assert.equal(rows[2].addr, '::1')
   assert.equal(rows[2].port, 5432)
@@ -46,11 +47,13 @@ test('parseLsof ignores header and non-TCP rows', () => {
 })
 
 test('parseLsof restores IPv6 wildcard addresses from lsof TYPE column', () => {
-  const rows = parseLsof([
-    'COMMAND PID USER FD TYPE DEVICE SIZE/OFF NODE NAME',
-    'node 501 levi 20u IPv4 0x1 0t0 TCP *:3000 (LISTEN)',
-    'node 501 levi 21u IPv6 0x2 0t0 TCP *:5173 (LISTEN)',
-  ].join('\n'))
+  const rows = parseLsof(
+    [
+      'COMMAND PID USER FD TYPE DEVICE SIZE/OFF NODE NAME',
+      'node 501 levi 20u IPv4 0x1 0t0 TCP *:3000 (LISTEN)',
+      'node 501 levi 21u IPv6 0x2 0t0 TCP *:5173 (LISTEN)',
+    ].join('\n'),
+  )
   assert.equal(rows[0].addr, '*')
   assert.equal(rows[1].addr, '::')
   assert.equal(rows[1].family, 'IPv6')
@@ -104,18 +107,17 @@ test('serviceHosts expands wildcard binds into real local addresses', () => {
   assert.deepEqual(serviceHosts(['127.0.0.1'], interfaces), ['127.0.0.1'])
   assert.deepEqual(serviceHosts(['::1'], interfaces), ['::1'])
   assert.deepEqual(serviceHosts(['192.168.1.20'], interfaces), ['192.168.1.20'])
-  assert.deepEqual(
-    serviceHosts(['0.0.0.0'], interfaces),
-    ['127.0.0.1', '192.168.1.20'],
-  )
-  assert.deepEqual(
-    serviceHosts(['::'], interfaces),
-    ['127.0.0.1', '::1', '192.168.1.20', 'fd00::20'],
-  )
-  assert.deepEqual(
-    serviceHosts(['0.0.0.0', '127.0.0.1'], interfaces),
-    ['127.0.0.1', '192.168.1.20'],
-  )
+  assert.deepEqual(serviceHosts(['0.0.0.0'], interfaces), ['127.0.0.1', '192.168.1.20'])
+  assert.deepEqual(serviceHosts(['::'], interfaces), [
+    '127.0.0.1',
+    '::1',
+    '192.168.1.20',
+    'fd00::20',
+  ])
+  assert.deepEqual(serviceHosts(['0.0.0.0', '127.0.0.1'], interfaces), [
+    '127.0.0.1',
+    '192.168.1.20',
+  ])
 })
 
 // ---------------------------------------------------------------------------
@@ -136,9 +138,10 @@ function fakeExec() {
 }
 
 function fakeProbe() {
-  return async (port, secure) => (port === 3000 && !secure
-    ? { scheme: 'http', status: 200, server: 'node', title: 'Example' }
-    : null)
+  return async (port, secure) =>
+    port === 3000 && !secure
+      ? { scheme: 'http', status: 200, server: 'node', title: 'Example' }
+      : null
 }
 
 test('scan aggregates sockets by port and fills process, cwd and docker data', async () => {
@@ -186,7 +189,10 @@ test('scan aggregates sockets by port and fills process, cwd and docker data', a
   assert.deepEqual(pg.hosts, ['::1'])
   assert.equal(pg.http, null)
   // Web 服务排在前面，其余按端口升序。
-  assert.deepEqual(payload.services.map((item) => item.port), [3000, 5432])
+  assert.deepEqual(
+    payload.services.map(item => item.port),
+    [3000, 5432],
+  )
 })
 
 test('scan probes IPv6 loopback bindings and exposes bracketed URLs', async () => {
@@ -218,11 +224,11 @@ test('scan probes IPv6 loopback bindings and exposes bracketed URLs', async () =
   })
 
   assert.equal(payload.services[0].web, true)
-  assert.deepEqual(payload.services[0].urls, [
-    'http://localhost:5173/',
-    'http://[::1]:5173/',
-  ])
-  assert.equal(calls.some(call => call.host === '::1'), true)
+  assert.deepEqual(payload.services[0].urls, ['http://localhost:5173/', 'http://[::1]:5173/'])
+  assert.equal(
+    calls.some(call => call.host === '::1'),
+    true,
+  )
 })
 
 test('createPortScanner caches until invalidated', async () => {
@@ -252,31 +258,37 @@ test('createPortScanner caches until invalidated', async () => {
 test('stopProcess validates pid, port and refuses the DSH process', async () => {
   await assert.rejects(
     () => stopProcess({ port: 3000 }),
-    (error) => error.code === 'E_BAD_PID' && error.status === 400,
+    error => error.code === 'E_BAD_PID' && error.status === 400,
   )
   await assert.rejects(
     () => stopProcess({ pid: 4242 }),
-    (error) => error.code === 'E_BAD_PORT' && error.status === 400,
+    error => error.code === 'E_BAD_PORT' && error.status === 400,
   )
   await assert.rejects(
     () => stopPortProcess({ pid: process.pid, port: 3000 }),
-    (error) => error.code === 'E_SELF' && error.status === 403,
+    error => error.code === 'E_SELF' && error.status === 403,
   )
   await assert.rejects(
     () => stopProcess({ pid: process.ppid, port: 3000 }),
-    (error) => error.code === 'E_SELF' && error.status === 403,
+    error => error.code === 'E_SELF' && error.status === 403,
   )
 })
 
 test('stopProcess refuses a pid that does not own the port', async () => {
   let killed = 0
   await assert.rejects(
-    () => stopProcess({ pid: 9999, port: 3000 }, {
-      exec: fakeExec(),
-      state: { socketTool: null },
-      kill: () => { killed += 1 },
-    }),
-    (error) => error.code === 'E_NOT_OWNER' && error.status === 409,
+    () =>
+      stopProcess(
+        { pid: 9999, port: 3000 },
+        {
+          exec: fakeExec(),
+          state: { socketTool: null },
+          kill: () => {
+            killed += 1
+          },
+        },
+      ),
+    error => error.code === 'E_NOT_OWNER' && error.status === 409,
   )
   assert.equal(killed, 0)
 })
@@ -284,14 +296,21 @@ test('stopProcess refuses a pid that does not own the port', async () => {
 test('stopProcess sends SIGTERM and stops once the process exits', async () => {
   const signals = []
   const invalidations = []
-  const result = await stopProcess({ pid: 501, port: 3000 }, {
-    exec: fakeExec(),
-    state: { socketTool: null },
-    kill: (pid, signal) => { signals.push([pid, signal]) },
-    isAlive: () => false,
-    delay: async () => {},
-    invalidate: () => { invalidations.push(true) },
-  })
+  const result = await stopProcess(
+    { pid: 501, port: 3000 },
+    {
+      exec: fakeExec(),
+      state: { socketTool: null },
+      kill: (pid, signal) => {
+        signals.push([pid, signal])
+      },
+      isAlive: () => false,
+      delay: async () => {},
+      invalidate: () => {
+        invalidations.push(true)
+      },
+    },
+  )
   assert.deepEqual(signals, [[501, 'SIGTERM']])
   assert.equal(result.stopped, true)
   assert.equal(result.force, false)
@@ -302,14 +321,22 @@ test('stopProcess only escalates to SIGKILL when force is set', async () => {
   const signals = []
   // SIGTERM 后仍然存活，SIGKILL 后才退出。
   const alive = () => !signals.some(([, signal]) => signal === 'SIGKILL')
-  const result = await stopProcess({ pid: 501, port: 3000, force: true }, {
-    exec: fakeExec(),
-    state: { socketTool: null },
-    kill: (pid, signal) => { signals.push([pid, signal]) },
-    isAlive: alive,
-    delay: async () => {},
-  })
-  assert.deepEqual(signals.map(([, signal]) => signal), ['SIGTERM', 'SIGKILL'])
+  const result = await stopProcess(
+    { pid: 501, port: 3000, force: true },
+    {
+      exec: fakeExec(),
+      state: { socketTool: null },
+      kill: (pid, signal) => {
+        signals.push([pid, signal])
+      },
+      isAlive: alive,
+      delay: async () => {},
+    },
+  )
+  assert.deepEqual(
+    signals.map(([, signal]) => signal),
+    ['SIGTERM', 'SIGKILL'],
+  )
   assert.equal(result.stopped, true)
   assert.equal(result.force, true)
 })
@@ -320,7 +347,12 @@ test('stopProcess only escalates to SIGKILL when force is set', async () => {
 
 const PROJECTS = [
   { id: 'p1', name: 'my-app', localPath: '/Users/x/projects/my-app', services: [] },
-  { id: 'p2', name: 'api', localPath: '/Users/x/projects/api/', services: [{ ports: [{ published: 8080 }] }] },
+  {
+    id: 'p2',
+    name: 'api',
+    localPath: '/Users/x/projects/api/',
+    services: [{ ports: [{ published: 8080 }] }],
+  },
   { id: 'p3', name: 'web', localPath: '/Users/x/projects/web', services: [] },
 ]
 

@@ -123,7 +123,11 @@ export function normalizeCredentialName(input) {
  */
 export function resolveEnvironmentToken(host) {
   if (!isGitHubDotCom(host)) return null
-  const variable = process.env.GITHUB_TOKEN ? 'GITHUB_TOKEN' : (process.env.GH_TOKEN ? 'GH_TOKEN' : null)
+  const variable = process.env.GITHUB_TOKEN
+    ? 'GITHUB_TOKEN'
+    : process.env.GH_TOKEN
+      ? 'GH_TOKEN'
+      : null
   if (!variable) return null
   const token = normalizeToken(process.env[variable])
   return token ? { token, variable } : null
@@ -179,10 +183,18 @@ export class CredentialStore {
       // The directory may predate this plugin; keep it private as well. Skip
       // a bare filename so a relative test path never chmods the cwd.
       if (directory !== '.') {
-        try { fs.chmodSync(directory, 0o700) } catch { /* best effort */ }
+        try {
+          fs.chmodSync(directory, 0o700)
+        } catch {
+          /* best effort */
+        }
       }
     } catch (error) {
-      this.initError = { code: 'credentials_unavailable', message: 'The credential directory could not be created', detail: String(error?.message ?? error) }
+      this.initError = {
+        code: 'credentials_unavailable',
+        message: 'The credential directory could not be created',
+        detail: String(error?.message ?? error),
+      }
       return
     }
 
@@ -192,12 +204,20 @@ export class CredentialStore {
     try {
       text = fs.readFileSync(this.dataFile, 'utf8')
     } catch (error) {
-      this.initError = { code: 'credentials_unavailable', message: 'The credential file could not be read', detail: String(error?.message ?? error) }
+      this.initError = {
+        code: 'credentials_unavailable',
+        message: 'The credential file could not be read',
+        detail: String(error?.message ?? error),
+      }
       return
     }
     // Tighten permissions before parsing anything so a legacy file is fixed
     // even if it turns out to be invalid.
-    try { fs.chmodSync(this.dataFile, 0o600) } catch { /* best effort */ }
+    try {
+      fs.chmodSync(this.dataFile, 0o600)
+    } catch {
+      /* best effort */
+    }
 
     let parsed
     try {
@@ -292,14 +312,23 @@ export class CredentialStore {
     const keepsToken = existing !== undefined && token === undefined
     const value = keepsToken ? existing.token : normalizeToken(token)
     if (!value) {
-      throw new CredentialError('invalid_token', 'Enter a valid token (8–1024 printable characters)')
+      throw new CredentialError(
+        'invalid_token',
+        'Enter a valid token (8–1024 printable characters)',
+      )
     }
     const normalizedName = normalizeCredentialName(name)
     if (normalizedName === null || normalizedName === '') {
-      throw new CredentialError('invalid_name', `Enter a credential name of up to ${MAX_CREDENTIAL_NAME_LENGTH} characters`)
+      throw new CredentialError(
+        'invalid_name',
+        `Enter a credential name of up to ${MAX_CREDENTIAL_NAME_LENGTH} characters`,
+      )
     }
     if (!existing && this.entries.size >= MAX_CREDENTIALS) {
-      throw new CredentialError('credential_limit', `At most ${MAX_CREDENTIALS} hosts can be configured`)
+      throw new CredentialError(
+        'credential_limit',
+        `At most ${MAX_CREDENTIALS} hosts can be configured`,
+      )
     }
     const nextName = normalizedName
     const now = nowIso()
@@ -311,7 +340,12 @@ export class CredentialStore {
       updatedAt: now,
     })
     this.save()
-    return { host: canonical, name: nextName, createdAt: this.entries.get(canonical).createdAt, updatedAt: now }
+    return {
+      host: canonical,
+      name: nextName,
+      createdAt: this.entries.get(canonical).createdAt,
+      updatedAt: now,
+    }
   }
 
   remove(host) {
@@ -330,21 +364,44 @@ export class CredentialStore {
     try {
       fs.mkdirSync(directory, { recursive: true, mode: 0o700 })
     } catch (error) {
-      throw new CredentialError('credentials_unavailable', 'The credential directory could not be created', String(error?.message ?? error))
+      throw new CredentialError(
+        'credentials_unavailable',
+        'The credential directory could not be created',
+        String(error?.message ?? error),
+      )
     }
     if (directory !== '.') {
-      try { fs.chmodSync(directory, 0o700) } catch { /* best effort */ }
+      try {
+        fs.chmodSync(directory, 0o700)
+      } catch {
+        /* best effort */
+      }
     }
 
     const payload = { schemaVersion: 1, credentials: [...this.entries.values()] }
     const temp = `${this.dataFile}.tmp-${process.pid}-${Date.now()}`
     try {
-      fs.writeFileSync(temp, `${JSON.stringify(payload, null, 2)}\n`, { encoding: 'utf8', mode: 0o600 })
+      fs.writeFileSync(temp, `${JSON.stringify(payload, null, 2)}\n`, {
+        encoding: 'utf8',
+        mode: 0o600,
+      })
       fs.renameSync(temp, this.dataFile)
-      try { fs.chmodSync(this.dataFile, 0o600) } catch { /* best effort */ }
+      try {
+        fs.chmodSync(this.dataFile, 0o600)
+      } catch {
+        /* best effort */
+      }
     } catch (error) {
-      try { fs.unlinkSync(temp) } catch { /* the temp file may not exist */ }
-      throw new CredentialError('credentials_unavailable', 'The credential file could not be saved', String(error?.message ?? error))
+      try {
+        fs.unlinkSync(temp)
+      } catch {
+        /* the temp file may not exist */
+      }
+      throw new CredentialError(
+        'credentials_unavailable',
+        'The credential file could not be saved',
+        String(error?.message ?? error),
+      )
     }
   }
 }

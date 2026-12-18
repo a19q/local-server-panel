@@ -19,12 +19,7 @@ import {
   parseGitHubUrl,
   sanitizeRemoteUrl,
 } from '../core.js'
-import {
-  CredentialStore,
-  apiBaseForHost,
-  normalizeHost,
-  redact,
-} from '../credentials.js'
+import { CredentialStore, apiBaseForHost, normalizeHost, redact } from '../credentials.js'
 import { withOperationLog, withOperationProject } from '../operations.js'
 
 function tempDirectory() {
@@ -137,13 +132,10 @@ test('normalizeComposePorts handles config objects and YAML string specs', () =>
       { published: 5432, target: 5432, hostIp: '127.0.0.1' },
     ],
   )
-  assert.deepEqual(
-    normalizeComposePorts(['8080', '5173:5173', '127.0.0.1:5100:8080/tcp']),
-    [
-      { published: 5100, target: 8080, hostIp: '127.0.0.1' },
-      { published: 5173, target: 5173, hostIp: null },
-    ],
-  )
+  assert.deepEqual(normalizeComposePorts(['8080', '5173:5173', '127.0.0.1:5100:8080/tcp']), [
+    { published: 5100, target: 8080, hostIp: '127.0.0.1' },
+    { published: 5173, target: 5173, hostIp: null },
+  ])
   assert.deepEqual(normalizeComposePorts(null), [])
 })
 
@@ -156,9 +148,9 @@ test('inspectLocal reports a missing Compose file explicitly', async () => {
     })
     assert.equal(result.running.state, 'unknown')
     assert.equal(result.running.error?.code, 'compose_missing')
-    assert.ok(result.errors.some(error => (
-      error.scope === 'compose' && error.code === 'compose_missing'
-    )))
+    assert.ok(
+      result.errors.some(error => error.scope === 'compose' && error.code === 'compose_missing'),
+    )
   } finally {
     fs.rmSync(directory, { recursive: true, force: true })
   }
@@ -177,16 +169,16 @@ test('sanitizeRemoteUrl strips credentials from HTTP remotes', () => {
     sanitizeRemoteUrl('https://github.com/owner/repo.git?access_token=secret'),
     'https://github.com/owner/repo.git',
   )
-  assert.equal(
-    sanitizeRemoteUrl('git@github.com:owner/repo.git'),
-    'git@github.com:owner/repo.git',
-  )
+  assert.equal(sanitizeRemoteUrl('git@github.com:owner/repo.git'), 'git@github.com:owner/repo.git')
   assert.equal(sanitizeRemoteUrl(null), null)
 })
 
 test('redact removes every occurrence of a token', () => {
   const token = 'ghp_example_secret_value'
-  assert.equal(redact(`before ${token} middle ${token}`, [token]), 'before [redacted] middle [redacted]')
+  assert.equal(
+    redact(`before ${token} middle ${token}`, [token]),
+    'before [redacted] middle [redacted]',
+  )
   assert.equal(redact('nothing to hide', [token]), 'nothing to hide')
 })
 
@@ -194,7 +186,11 @@ test('CredentialStore stores metadata without ever exposing the token', () => {
   const directory = tempDirectory()
   const file = path.join(directory, 'nested', 'credentials.json')
   const store = new CredentialStore({ dataFile: file })
-  store.set({ host: 'https://ghe.example.com/', token: 'token-value-123456', name: '  Work account  ' })
+  store.set({
+    host: 'https://ghe.example.com/',
+    token: 'token-value-123456',
+    name: '  Work account  ',
+  })
 
   const listed = store.list()
   assert.equal(listed.length, 1)
@@ -232,15 +228,20 @@ test('CredentialStore updates the name of a legacy credential without a token', 
   const directory = tempDirectory()
   const file = path.join(directory, 'credentials.json')
   fs.mkdirSync(directory, { recursive: true })
-  fs.writeFileSync(file, JSON.stringify({
-    schemaVersion: 1,
-    credentials: [{
-      host: 'github.com',
-      token: 'legacy-token-123456',
-      createdAt: '2026-01-01T00:00:00.000Z',
-      updatedAt: '2026-01-01T00:00:00.000Z',
-    }],
-  }))
+  fs.writeFileSync(
+    file,
+    JSON.stringify({
+      schemaVersion: 1,
+      credentials: [
+        {
+          host: 'github.com',
+          token: 'legacy-token-123456',
+          createdAt: '2026-01-01T00:00:00.000Z',
+          updatedAt: '2026-01-01T00:00:00.000Z',
+        },
+      ],
+    }),
+  )
   const store = new CredentialStore({ dataFile: file })
   assert.equal(store.list()[0].name, '')
   store.set({ host: 'github.com', name: 'Work account' })
@@ -254,7 +255,12 @@ test('CredentialStore validates host and token without echoing the token', () =>
   const store = new CredentialStore({ dataFile: path.join(directory, 'credentials.json') })
 
   assert.throws(
-    () => store.set({ host: 'https://user:secret@ghe.example.com', token: 'token-value-123456', name: 'Work account' }),
+    () =>
+      store.set({
+        host: 'https://user:secret@ghe.example.com',
+        token: 'token-value-123456',
+        name: 'Work account',
+      }),
     error => error.code === 'invalid_host' && !error.message.includes('secret'),
   )
   assert.throws(
@@ -274,7 +280,8 @@ test('CredentialStore validates host and token without echoing the token', () =>
     error => error.code === 'invalid_name',
   )
   assert.throws(
-    () => store.set({ host: 'ghe.example.com', token: 'token-value-123456', name: 'x'.repeat(101) }),
+    () =>
+      store.set({ host: 'ghe.example.com', token: 'token-value-123456', name: 'x'.repeat(101) }),
     error => error.code === 'invalid_name',
   )
   store.set({ host: 'ghe.example.com', token: 'token-value-123456', name: 'Work account' })
@@ -418,7 +425,13 @@ test('commit axis compares the deployed commit against the selected baseline', (
   }
   const deployed = { commit: 'deployed123456', source: 'tag', tag: 'v1.2.3' }
 
-  const behind = evaluateUpdate(local, latest, { status: 'behind', behindBy: 3, aheadBy: 0 }, deployed, 'main')
+  const behind = evaluateUpdate(
+    local,
+    latest,
+    { status: 'behind', behindBy: 3, aheadBy: 0 },
+    deployed,
+    'main',
+  )
   assert.equal(behind.commit.baseline, 'main')
   assert.equal(behind.commit.comparable, true)
   assert.equal(behind.commit.available, true)
@@ -427,16 +440,34 @@ test('commit axis compares the deployed commit against the selected baseline', (
   assert.equal(behind.commit.deployedCommitShort, 'deployed')
   assert.equal(behind.available, true)
 
-  const ahead = evaluateUpdate(local, latest, { status: 'ahead', behindBy: 0, aheadBy: 5 }, deployed, 'main')
+  const ahead = evaluateUpdate(
+    local,
+    latest,
+    { status: 'ahead', behindBy: 0, aheadBy: 5 },
+    deployed,
+    'main',
+  )
   assert.equal(ahead.commit.available, false)
 
-  const diverged = evaluateUpdate(local, latest, { status: 'diverged', behindBy: 2, aheadBy: 1 }, deployed, 'main')
+  const diverged = evaluateUpdate(
+    local,
+    latest,
+    { status: 'diverged', behindBy: 2, aheadBy: 1 },
+    deployed,
+    'main',
+  )
   assert.equal(diverged.commit.available, true)
 
-  const same = evaluateUpdate(local, latest, { status: 'identical', behindBy: 0, aheadBy: 0 }, {
-    commit: latest.commit,
-    source: 'git',
-  }, 'main')
+  const same = evaluateUpdate(
+    local,
+    latest,
+    { status: 'identical', behindBy: 0, aheadBy: 0 },
+    {
+      commit: latest.commit,
+      source: 'git',
+    },
+    'main',
+  )
   assert.equal(same.commit.available, false)
   assert.equal(same.commit.status, 'identical')
 
@@ -444,7 +475,13 @@ test('commit axis compares the deployed commit against the selected baseline', (
   assert.equal(noBaseline.commit.comparable, false)
   assert.equal(noBaseline.commit.available, false)
 
-  const unresolved = evaluateUpdate(local, latest, null, { commit: null, source: 'tag', unresolved: true }, 'main')
+  const unresolved = evaluateUpdate(
+    local,
+    latest,
+    null,
+    { commit: null, source: 'tag', unresolved: true },
+    'main',
+  )
   assert.equal(unresolved.commit.available, false)
   assert.equal(unresolved.commit.error.code, 'deployed_commit_unknown')
 })
@@ -460,17 +497,20 @@ test('normalizeBranchName validates the baseline input', () => {
 })
 
 test('fetchBranchesInfo lists remote branches for the picker', async () => {
-  await withFetchStub(async (url) => {
-    assert.match(String(url), /\/branches\?per_page=100$/)
-    return new Response(JSON.stringify([
-      { name: 'main' },
-      { name: 'local' },
-    ]), { status: 200, headers: { 'content-type': 'application/json' } })
-  }, async () => {
-    const info = await fetchBranchesInfo({ repoUrl: 'https://github.com/o/r' })
-    assert.deepEqual(info.branches, ['main', 'local'])
-    assert.equal(info.truncated, false)
-  })
+  await withFetchStub(
+    async url => {
+      assert.match(String(url), /\/branches\?per_page=100$/)
+      return new Response(JSON.stringify([{ name: 'main' }, { name: 'local' }]), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      })
+    },
+    async () => {
+      const info = await fetchBranchesInfo({ repoUrl: 'https://github.com/o/r' })
+      assert.deepEqual(info.branches, ['main', 'local'])
+      assert.equal(info.truncated, false)
+    },
+  )
 })
 
 test('ProjectStore resolves Docker versions against remote tags', async () => {
@@ -480,30 +520,46 @@ test('ProjectStore resolves Docker versions against remote tags', async () => {
     seed: false,
   })
   try {
-    await withFetchStub(async (url) => {
-      assert.match(String(url), /\/tags\?per_page=100$/)
-      return new Response(JSON.stringify([
-        { name: 'v1.2.3', commit: { sha: 'a'.repeat(40) } },
-        { name: 'v1.3.0', commit: { sha: 'b'.repeat(40) } },
-      ]), { status: 200, headers: { 'content-type': 'application/json' } })
-    }, async () => {
-      const project = { repoUrl: 'https://github.com/o/r' }
-      const resolved = await store.resolveDeployedCommit(project, {
-        exists: true,
-        version: '1.2.3',
-        versionSource: 'docker-label',
-      }, true, null)
-      assert.deepEqual(resolved, { commit: 'a'.repeat(40), source: 'tag', tag: 'v1.2.3' })
-    })
+    await withFetchStub(
+      async url => {
+        assert.match(String(url), /\/tags\?per_page=100$/)
+        return new Response(
+          JSON.stringify([
+            { name: 'v1.2.3', commit: { sha: 'a'.repeat(40) } },
+            { name: 'v1.3.0', commit: { sha: 'b'.repeat(40) } },
+          ]),
+          { status: 200, headers: { 'content-type': 'application/json' } },
+        )
+      },
+      async () => {
+        const project = { repoUrl: 'https://github.com/o/r' }
+        const resolved = await store.resolveDeployedCommit(
+          project,
+          {
+            exists: true,
+            version: '1.2.3',
+            versionSource: 'docker-label',
+          },
+          true,
+          null,
+        )
+        assert.deepEqual(resolved, { commit: 'a'.repeat(40), source: 'tag', tag: 'v1.2.3' })
+      },
+    )
 
     // Git-derived versions never need the tags API.
-    const gitResolved = await store.resolveDeployedCommit({ repoUrl: 'https://github.com/o/r' }, {
-      exists: true,
-      version: 'v1.2.3-4-gabc1234',
-      versionSource: 'git-describe',
-      commit: 'abcdef1234567890',
-      exactTag: null,
-    }, true, null)
+    const gitResolved = await store.resolveDeployedCommit(
+      { repoUrl: 'https://github.com/o/r' },
+      {
+        exists: true,
+        version: 'v1.2.3-4-gabc1234',
+        versionSource: 'git-describe',
+        commit: 'abcdef1234567890',
+        exactTag: null,
+      },
+      true,
+      null,
+    )
     assert.deepEqual(gitResolved, { commit: 'abcdef1234567890', source: 'git', tag: null })
   } finally {
     fs.rmSync(directory, { recursive: true, force: true })
@@ -522,10 +578,7 @@ test('ProjectStore persists the baseline branch per project', async () => {
     })
     assert.equal(project.commitBaseline, 'main')
     await store.setBaseline(project.id, 'dev')
-    assert.equal(
-      JSON.parse(fs.readFileSync(dataFile, 'utf8')).projects[0].commitBaseline,
-      'dev',
-    )
+    assert.equal(JSON.parse(fs.readFileSync(dataFile, 'utf8')).projects[0].commitBaseline, 'dev')
     await assert.rejects(
       store.setBaseline(project.id, 'bad branch'),
       error => error.code === 'invalid_branch',
@@ -556,13 +609,10 @@ test('ProjectStore derives the token from repoUrl, not a stale host field', () =
     store.tokenFor({ repoUrl: 'https://ghe.example.com/o/r', host: 'github.com' }),
     'ghe-token-123456',
   )
-  assert.deepEqual(
-    store.authFor({ repoUrl: 'https://ghe.example.com/o/r', host: 'github.com' }),
-    {
-      token: 'ghe-token-123456',
-      credential: { host: 'ghe.example.com', source: 'credential', name: 'GHE' },
-    },
-  )
+  assert.deepEqual(store.authFor({ repoUrl: 'https://ghe.example.com/o/r', host: 'github.com' }), {
+    token: 'ghe-token-123456',
+    credential: { host: 'ghe.example.com', source: 'credential', name: 'GHE' },
+  })
   assert.equal(store.tokenFor({ repoUrl: 'not a repo', host: 'github.com' }), null)
   fs.rmSync(directory, { recursive: true, force: true })
 })
@@ -580,10 +630,10 @@ test('ProjectStore falls back to anonymous access for public repositories withou
       seed: false,
       credentials,
     })
-    assert.deepEqual(
-      store.authFor({ repoUrl: 'https://github.com/public/repo' }),
-      { token: null, credential: { host: 'github.com', source: 'anonymous' } },
-    )
+    assert.deepEqual(store.authFor({ repoUrl: 'https://github.com/public/repo' }), {
+      token: null,
+      credential: { host: 'github.com', source: 'anonymous' },
+    })
     assert.equal(store.tokenFor({ repoUrl: 'https://github.com/public/repo' }), null)
   } finally {
     if (previousGithub === undefined) delete process.env.GITHUB_TOKEN
@@ -596,52 +646,66 @@ test('ProjectStore falls back to anonymous access for public repositories withou
 
 test('anonymous public repository checks omit the Authorization header', async () => {
   const seenHeaders = []
-  await withFetchStub(async (url, options) => {
-    seenHeaders.push(options.headers)
-    if (String(url).endsWith('/releases/latest')) {
-      return new Response(JSON.stringify({ tag_name: 'v1.0.0' }), {
+  await withFetchStub(
+    async (url, options) => {
+      seenHeaders.push(options.headers)
+      if (String(url).endsWith('/releases/latest')) {
+        return new Response(JSON.stringify({ tag_name: 'v1.0.0' }), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        })
+      }
+      return new Response(JSON.stringify([]), {
         status: 200,
         headers: { 'content-type': 'application/json' },
       })
-    }
-    return new Response(JSON.stringify([]), {
-      status: 200,
-      headers: { 'content-type': 'application/json' },
-    })
-  }, async () => {
-    const { operations } = await withOperationLog(() => fetchLatestInfo(
-      { repoUrl: 'https://github.com/public/repo' },
-      { baseline: 'main', credential: { host: 'github.com', source: 'anonymous' } },
-    ))
-    assert.equal(seenHeaders.length, 2)
-    for (const headers of seenHeaders) assert.equal(headers.Authorization, undefined)
-    assert.deepEqual(operations[0].credential, { host: 'github.com', source: 'anonymous' })
-  })
+    },
+    async () => {
+      const { operations } = await withOperationLog(() =>
+        fetchLatestInfo(
+          { repoUrl: 'https://github.com/public/repo' },
+          { baseline: 'main', credential: { host: 'github.com', source: 'anonymous' } },
+        ),
+      )
+      assert.equal(seenHeaders.length, 2)
+      for (const headers of seenHeaders) assert.equal(headers.Authorization, undefined)
+      assert.deepEqual(operations[0].credential, { host: 'github.com', source: 'anonymous' })
+    },
+  )
 })
 
 test('fetchLatestInfo sends the token only to the project host', async () => {
   const calls = []
   const token = 'ghp_fetch_test_secret'
-  await withFetchStub(async (url, options) => {
-    calls.push({ url: String(url), headers: options.headers, redirect: options.redirect })
-    assert.equal(options.redirect, 'manual')
-    assert.equal(options.headers.Authorization, `Bearer ${token}`)
-    if (String(url).endsWith('/releases/latest')) {
-      return new Response(JSON.stringify({ tag_name: 'v2.0.0', html_url: 'https://ghe.example.com/o/r/releases/tag/v2.0.0' }), {
+  await withFetchStub(
+    async (url, options) => {
+      calls.push({ url: String(url), headers: options.headers, redirect: options.redirect })
+      assert.equal(options.redirect, 'manual')
+      assert.equal(options.headers.Authorization, `Bearer ${token}`)
+      if (String(url).endsWith('/releases/latest')) {
+        return new Response(
+          JSON.stringify({
+            tag_name: 'v2.0.0',
+            html_url: 'https://ghe.example.com/o/r/releases/tag/v2.0.0',
+          }),
+          {
+            status: 200,
+            headers: { 'content-type': 'application/json' },
+          },
+        )
+      }
+      return new Response(JSON.stringify([{ sha: 'abc1234', commit: { message: 'initial' } }]), {
         status: 200,
         headers: { 'content-type': 'application/json' },
       })
-    }
-    return new Response(JSON.stringify([{ sha: 'abc1234', commit: { message: 'initial' } }]), {
-      status: 200,
-      headers: { 'content-type': 'application/json' },
-    })
-  }, async () => {
-    const project = { repoUrl: 'https://ghe.example.com/o/r' }
-    const latest = await fetchLatestInfo(project, { baseline: 'main', token })
-    assert.equal(latest.version, 'v2.0.0')
-    assert.equal(latest.baseline, 'main')
-  })
+    },
+    async () => {
+      const project = { repoUrl: 'https://ghe.example.com/o/r' }
+      const latest = await fetchLatestInfo(project, { baseline: 'main', token })
+      assert.equal(latest.version, 'v2.0.0')
+      assert.equal(latest.baseline, 'main')
+    },
+  )
 
   assert.equal(calls.length, 2)
   for (const call of calls) {
@@ -656,101 +720,118 @@ test('fetchLatestInfo sends the token only to the project host', async () => {
 
 test('operation log records GitHub calls without the token', async () => {
   const token = 'ghp_operation_log_secret'
-  await withFetchStub(async (url) => {
-    if (String(url).endsWith('/releases/latest')) {
-      return new Response(JSON.stringify({
-        tag_name: 'v1.0.0',
-        html_url: 'https://ghe.example.com/o/r/releases/tag/v1.0.0',
-      }), {
+  await withFetchStub(
+    async url => {
+      if (String(url).endsWith('/releases/latest')) {
+        return new Response(
+          JSON.stringify({
+            tag_name: 'v1.0.0',
+            html_url: 'https://ghe.example.com/o/r/releases/tag/v1.0.0',
+          }),
+          {
+            status: 200,
+            headers: { 'content-type': 'application/json' },
+          },
+        )
+      }
+      return new Response(JSON.stringify([{ sha: 'abc1234', commit: { message: 'initial' } }]), {
         status: 200,
         headers: { 'content-type': 'application/json' },
       })
-    }
-    return new Response(JSON.stringify([{ sha: 'abc1234', commit: { message: 'initial' } }]), {
-      status: 200,
-      headers: { 'content-type': 'application/json' },
-    })
-  }, async () => {
-    const { value, operations } = await withOperationLog(
-      () => fetchLatestInfo(
-        { repoUrl: 'https://ghe.example.com/o/r' },
-        { baseline: 'main', token, credential: { host: 'ghe.example.com', source: 'credential', name: 'GHE' } },
-      ),
-    )
-    assert.equal(value.version, 'v1.0.0')
-    assert.equal(operations.length, 2)
-    assert.equal(JSON.stringify(operations).includes(token), false)
-    for (const entry of operations) {
-      assert.equal(entry.kind, 'github')
-      assert.equal(entry.method, 'GET')
-      assert.equal(entry.status, 200)
-      assert.equal(Number.isFinite(entry.durationMs), true)
-      assert.match(entry.url, /^https:\/\/ghe\.example\.com\/api\/v3\/repos\/o\/r\//)
-      assert.deepEqual(entry.credential, { host: 'ghe.example.com', source: 'credential', name: 'GHE' })
-    }
-  })
+    },
+    async () => {
+      const { value, operations } = await withOperationLog(() =>
+        fetchLatestInfo(
+          { repoUrl: 'https://ghe.example.com/o/r' },
+          {
+            baseline: 'main',
+            token,
+            credential: { host: 'ghe.example.com', source: 'credential', name: 'GHE' },
+          },
+        ),
+      )
+      assert.equal(value.version, 'v1.0.0')
+      assert.equal(operations.length, 2)
+      assert.equal(JSON.stringify(operations).includes(token), false)
+      for (const entry of operations) {
+        assert.equal(entry.kind, 'github')
+        assert.equal(entry.method, 'GET')
+        assert.equal(entry.status, 200)
+        assert.equal(Number.isFinite(entry.durationMs), true)
+        assert.match(entry.url, /^https:\/\/ghe\.example\.com\/api\/v3\/repos\/o\/r\//)
+        assert.deepEqual(entry.credential, {
+          host: 'ghe.example.com',
+          source: 'credential',
+          name: 'GHE',
+        })
+      }
+    },
+  )
 })
 
 test('operation log records the environment token variable without the token', async () => {
   const token = 'ghp_environment_log_secret'
-  await withFetchStub(async (url) => {
-    if (String(url).endsWith('/releases/latest')) {
+  await withFetchStub(
+    async url => {
+      if (String(url).endsWith('/releases/latest')) {
+        return new Response(JSON.stringify({ tag_name: 'v1.0.0' }), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        })
+      }
+      return new Response(JSON.stringify([{ sha: 'abc1234', commit: { message: 'initial' } }]), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      })
+    },
+    async () => {
+      const { operations } = await withOperationLog(() =>
+        fetchLatestInfo(
+          { repoUrl: 'https://github.com/o/r' },
+          {
+            baseline: 'main',
+            token,
+            credential: { host: 'github.com', source: 'environment', variable: 'GITHUB_TOKEN' },
+          },
+        ),
+      )
+      assert.equal(operations.length, 2)
+      assert.equal(JSON.stringify(operations).includes(token), false)
+      for (const entry of operations) {
+        assert.deepEqual(entry.credential, {
+          host: 'github.com',
+          source: 'environment',
+          variable: 'GITHUB_TOKEN',
+        })
+      }
+    },
+  )
+})
+
+test('operation log tags entries with the project id', async () => {
+  await withFetchStub(
+    async () => {
       return new Response(JSON.stringify({ tag_name: 'v1.0.0' }), {
         status: 200,
         headers: { 'content-type': 'application/json' },
       })
-    }
-    return new Response(JSON.stringify([{ sha: 'abc1234', commit: { message: 'initial' } }]), {
-      status: 200,
-      headers: { 'content-type': 'application/json' },
-    })
-  }, async () => {
-    const { operations } = await withOperationLog(
-      () => fetchLatestInfo(
-        { repoUrl: 'https://github.com/o/r' },
-        {
-          baseline: 'main',
-          token,
-          credential: { host: 'github.com', source: 'environment', variable: 'GITHUB_TOKEN' },
-        },
-      ),
-    )
-    assert.equal(operations.length, 2)
-    assert.equal(JSON.stringify(operations).includes(token), false)
-    for (const entry of operations) {
-      assert.deepEqual(entry.credential, {
-        host: 'github.com',
-        source: 'environment',
-        variable: 'GITHUB_TOKEN',
-      })
-    }
-  })
-})
-
-test('operation log tags entries with the project id', async () => {
-  await withFetchStub(async () => {
-    return new Response(JSON.stringify({ tag_name: 'v1.0.0' }), {
-      status: 200,
-      headers: { 'content-type': 'application/json' },
-    })
-  }, async () => {
-    const { operations } = await withOperationLog(
-      () => withOperationProject(
-        'project-1',
-        () => fetchLatestInfo({ repoUrl: 'https://github.com/o/r' }),
-      ),
-    )
-    assert.equal(operations.length, 1)
-    assert.equal(operations[0].projectId, 'project-1')
-  })
+    },
+    async () => {
+      const { operations } = await withOperationLog(() =>
+        withOperationProject('project-1', () =>
+          fetchLatestInfo({ repoUrl: 'https://github.com/o/r' }),
+        ),
+      )
+      assert.equal(operations.length, 1)
+      assert.equal(operations[0].projectId, 'project-1')
+    },
+  )
 })
 
 test('operation log records git commands during a local inspection', async () => {
   const directory = tempDirectory()
   try {
-    const { operations } = await withOperationLog(
-      () => inspectLocal({ localPath: directory }),
-    )
+    const { operations } = await withOperationLog(() => inspectLocal({ localPath: directory }))
     const gitCalls = operations.filter(entry => entry.kind === 'git')
     assert.equal(gitCalls.length > 0, true)
     assert.equal(
@@ -769,73 +850,102 @@ test('operation log records git commands during a local inspection', async () =>
 
 test('operation log redacts network errors', async () => {
   const token = 'ghp_operation_error_secret'
-  await withFetchStub(async () => {
-    throw new Error(`connect failed with ${token}`)
-  }, async () => {
-    const { operations } = await withOperationLog(
-      () => fetchCompareInfo({ repoUrl: 'https://ghe.example.com/o/r' }, 'a', 'b', token),
-    )
-    assert.equal(operations.length, 1)
-    assert.equal(operations[0].status, null)
-    assert.equal(String(operations[0].error).includes(token), false)
-    assert.equal(JSON.stringify(operations).includes(token), false)
-  })
+  await withFetchStub(
+    async () => {
+      throw new Error(`connect failed with ${token}`)
+    },
+    async () => {
+      const { operations } = await withOperationLog(() =>
+        fetchCompareInfo({ repoUrl: 'https://ghe.example.com/o/r' }, 'a', 'b', token),
+      )
+      assert.equal(operations.length, 1)
+      assert.equal(operations[0].status, null)
+      assert.equal(String(operations[0].error).includes(token), false)
+      assert.equal(JSON.stringify(operations).includes(token), false)
+    },
+  )
 })
 
 test('fetchLatestInfo skips the commit request without a baseline', async () => {
   const calls = []
-  await withFetchStub(async (url) => {
-    calls.push(String(url))
-    return new Response(JSON.stringify({ tag_name: 'v1.2.3', html_url: 'https://github.com/o/r/releases/tag/v1.2.3' }), {
-      status: 200,
-      headers: { 'content-type': 'application/json' },
-    })
-  }, async () => {
-    const latest = await fetchLatestInfo({ repoUrl: 'https://github.com/o/r' })
-    assert.equal(latest.version, 'v1.2.3')
-    assert.equal(latest.commit, null)
-    assert.equal(latest.baseline, null)
-  })
+  await withFetchStub(
+    async url => {
+      calls.push(String(url))
+      return new Response(
+        JSON.stringify({
+          tag_name: 'v1.2.3',
+          html_url: 'https://github.com/o/r/releases/tag/v1.2.3',
+        }),
+        {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        },
+      )
+    },
+    async () => {
+      const latest = await fetchLatestInfo({ repoUrl: 'https://github.com/o/r' })
+      assert.equal(latest.version, 'v1.2.3')
+      assert.equal(latest.commit, null)
+      assert.equal(latest.baseline, null)
+    },
+  )
   assert.equal(calls.length, 1)
   assert.equal(calls[0].endsWith('/releases/latest'), true)
 })
 
 test('fetchLatestInfo keeps a missing baseline on the commit axis', async () => {
-  await withFetchStub(async () => {
-    return new Response(JSON.stringify({ message: 'Not Found' }), {
-      status: 404,
-      headers: { 'content-type': 'application/json' },
-    })
-  }, async () => {
-    const latest = await fetchLatestInfo({ repoUrl: 'https://github.com/o/r' }, { baseline: 'missing' })
-    assert.equal(latest.commitError?.code, 'baseline_not_found')
-    assert.equal(latest.error, null)
-  })
+  await withFetchStub(
+    async () => {
+      return new Response(JSON.stringify({ message: 'Not Found' }), {
+        status: 404,
+        headers: { 'content-type': 'application/json' },
+      })
+    },
+    async () => {
+      const latest = await fetchLatestInfo(
+        { repoUrl: 'https://github.com/o/r' },
+        { baseline: 'missing' },
+      )
+      assert.equal(latest.commitError?.code, 'baseline_not_found')
+      assert.equal(latest.error, null)
+    },
+  )
 })
 
 test('fetchLatestInfo refuses redirects instead of forwarding the token', async () => {
   const token = 'ghp_redirect_test_secret'
-  await withFetchStub(async () => {
-    return new Response(null, {
-      status: 302,
-      headers: { location: 'https://evil.example/steal' },
-    })
-  }, async () => {
-    const latest = await fetchLatestInfo({ repoUrl: 'https://ghe.example.com/o/r' }, { token })
-    assert.equal(latest.error?.code, 'github_redirect')
-    assert.equal(latest.version, null)
-    assert.equal(latest.commit, null)
-  })
+  await withFetchStub(
+    async () => {
+      return new Response(null, {
+        status: 302,
+        headers: { location: 'https://evil.example/steal' },
+      })
+    },
+    async () => {
+      const latest = await fetchLatestInfo({ repoUrl: 'https://ghe.example.com/o/r' }, { token })
+      assert.equal(latest.error?.code, 'github_redirect')
+      assert.equal(latest.version, null)
+      assert.equal(latest.commit, null)
+    },
+  )
 })
 
 test('fetchCompareInfo redacts the token from network error details', async () => {
   const token = 'ghp_network_error_secret'
-  await withFetchStub(async () => {
-    throw new Error(`connect failed with ${token}`)
-  }, async () => {
-    const result = await fetchCompareInfo({ repoUrl: 'https://ghe.example.com/o/r' }, 'a', 'b', token)
-    assert.equal(result.status, 'unknown')
-    assert.equal(result.error.code, 'github_network')
-    assert.equal(String(result.error.detail).includes(token), false)
-  })
+  await withFetchStub(
+    async () => {
+      throw new Error(`connect failed with ${token}`)
+    },
+    async () => {
+      const result = await fetchCompareInfo(
+        { repoUrl: 'https://ghe.example.com/o/r' },
+        'a',
+        'b',
+        token,
+      )
+      assert.equal(result.status, 'unknown')
+      assert.equal(result.error.code, 'github_network')
+      assert.equal(String(result.error.detail).includes(token), false)
+    },
+  )
 })

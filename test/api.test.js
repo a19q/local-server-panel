@@ -68,7 +68,7 @@ function startServer(config = {}) {
   const server = http.createServer((request, response) => {
     routes[0].handler(request, response)
   })
-  return new Promise((resolve) => {
+  return new Promise(resolve => {
     server.listen(0, '127.0.0.1', () => {
       const { port } = server.address()
       resolve({ server, base: `http://127.0.0.1:${port}${PREFIX}` })
@@ -85,7 +85,7 @@ function useTempStorage() {
     'DSH_DEPLOYMENT_DATA_FILE',
     'DSH_DEPLOYMENT_CREDENTIALS_FILE',
   ]
-  const previous = names.map((name) => [name, process.env[name]])
+  const previous = names.map(name => [name, process.env[name]])
   process.env.DSH_LOCAL_SERVER_PANEL_DATA_FILE = path.join(directory, 'projects.json')
   process.env.DSH_LOCAL_SERVER_PANEL_CREDENTIALS_FILE = path.join(directory, 'credentials.json')
   // 确保旧名不会覆盖新名。
@@ -107,7 +107,7 @@ test('credential API never returns the token', async () => {
   const { server, base } = await startServer({ scanner: stubScanner() })
   const token = 'token-value-123456'
   try {
-    const empty = await fetch(`${base}/credentials`).then((response) => response.text())
+    const empty = await fetch(`${base}/credentials`).then(response => response.text())
     assert.equal(empty.includes(token), false)
     assert.deepEqual(JSON.parse(empty).credentials, [])
 
@@ -129,7 +129,7 @@ test('credential API never returns the token', async () => {
     assert.equal(fs.statSync(file).mode & 0o777, 0o600)
     assert.equal(fs.readFileSync(file, 'utf8').includes(token), true)
 
-    const listedText = await fetch(`${base}/credentials`).then((response) => response.text())
+    const listedText = await fetch(`${base}/credentials`).then(response => response.text())
     assert.equal(listedText.includes(token), false)
 
     const renamedResponse = await fetch(`${base}/credentials`, {
@@ -156,17 +156,17 @@ test('credential API never returns the token', async () => {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ host: 'ghe.example.com' }),
-    }).then((response) => response.json())
+    }).then(response => response.json())
     assert.deepEqual(removed.credentials, [])
     assert.equal(JSON.stringify(removed).includes(token), false)
   } finally {
-    await new Promise((resolve) => server.close(resolve))
+    await new Promise(resolve => server.close(resolve))
     fs.rmSync(storage.directory, { recursive: true, force: true })
     storage.restore()
   }
 })
 
-test('anonymous GitHub quota ignores environment and saved tokens and isolates network failures', async (t) => {
+test('anonymous GitHub quota ignores environment and saved tokens and isolates network failures', async t => {
   const storage = useTempStorage()
   const previous = process.env.GITHUB_TOKEN
   process.env.GITHUB_TOKEN = 'environment-token-123456'
@@ -195,7 +195,10 @@ test('anonymous GitHub quota ignores environment and saved tokens and isolates n
     assert.equal((await localFetch(quota)).status, 502)
     const listed = await localFetch(`${base}/credentials`).then(response => response.json())
     assert.equal(listed.credentials[0].host, 'github.com')
-    assert.deepEqual(calls, Array(3).fill({ url: 'https://api.github.com/rate_limit', authorized: false }))
+    assert.deepEqual(
+      calls,
+      Array(3).fill({ url: 'https://api.github.com/rate_limit', authorized: false }),
+    )
   } finally {
     if (previous === undefined) delete process.env.GITHUB_TOKEN
     else process.env.GITHUB_TOKEN = previous
@@ -213,14 +216,18 @@ test('credential API rejects an embedded-credential host without echoing it', as
     const response = await fetch(`${base}/credentials`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ host: `https://user:${secret}@ghe.example.com`, token: 'token-value-123456', name: 'Work account' }),
+      body: JSON.stringify({
+        host: `https://user:${secret}@ghe.example.com`,
+        token: 'token-value-123456',
+        name: 'Work account',
+      }),
     })
     assert.equal(response.status, 400)
     const text = await response.text()
     assert.equal(text.includes(secret), false)
     assert.equal(JSON.parse(text).error.code, 'invalid_host')
   } finally {
-    await new Promise((resolve) => server.close(resolve))
+    await new Promise(resolve => server.close(resolve))
     fs.rmSync(storage.directory, { recursive: true, force: true })
     storage.restore()
   }
@@ -249,11 +256,11 @@ test('/ports returns the dsh-local-services contract without projects', async ()
     assert.equal(Array.isArray(body.data.associations), true)
     assert.deepEqual(body.data.associations, [{ port: 3000, projectId: null, reason: null }])
 
-    const forced = await fetch(`${base}/ports?refresh=1`).then((item) => item.json())
+    const forced = await fetch(`${base}/ports?refresh=1`).then(item => item.json())
     assert.equal(forced.ok, true)
     assert.deepEqual(scanner.state.calls, [false, true])
   } finally {
-    await new Promise((resolve) => server.close(resolve))
+    await new Promise(resolve => server.close(resolve))
     fs.rmSync(storage.directory, { recursive: true, force: true })
     storage.restore()
   }
@@ -270,7 +277,7 @@ test('non-loopback Origin is rejected', async () => {
     const body = await response.json()
     assert.equal(body.error.code, 'forbidden')
   } finally {
-    await new Promise((resolve) => server.close(resolve))
+    await new Promise(resolve => server.close(resolve))
     fs.rmSync(storage.directory, { recursive: true, force: true })
     storage.restore()
   }
@@ -290,7 +297,7 @@ test('/ports/stop rejects a request without a valid pid', async () => {
     assert.equal(body.ok, false)
     assert.equal(body.error.code, 'E_BAD_PID')
   } finally {
-    await new Promise((resolve) => server.close(resolve))
+    await new Promise(resolve => server.close(resolve))
     fs.rmSync(storage.directory, { recursive: true, force: true })
     storage.restore()
   }
@@ -313,7 +320,7 @@ test('/ports/stop refuses to stop the DSH process itself', async () => {
     // 拒绝发生在枚举之前，扫描缓存不应被作废。
     assert.equal(scanner.state.invalidated, 0)
   } finally {
-    await new Promise((resolve) => server.close(resolve))
+    await new Promise(resolve => server.close(resolve))
     fs.rmSync(storage.directory, { recursive: true, force: true })
     storage.restore()
   }
@@ -327,7 +334,7 @@ test('/health responds ok', async () => {
     assert.equal(response.status, 200)
     assert.deepEqual(await response.json(), { ok: true })
   } finally {
-    await new Promise((resolve) => server.close(resolve))
+    await new Promise(resolve => server.close(resolve))
     fs.rmSync(storage.directory, { recursive: true, force: true })
     storage.restore()
   }

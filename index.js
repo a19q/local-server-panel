@@ -72,15 +72,27 @@ export function migrateLegacyData(paths, deps = {}) {
   if (!io.existsSync(legacyData)) return { migrated: false, reason: 'no-legacy' }
 
   io.mkdirSync(paths.directory, { recursive: true, mode: 0o700 })
-  try { io.chmodSync(paths.directory, 0o700) } catch { /* best effort */ }
+  try {
+    io.chmodSync(paths.directory, 0o700)
+  } catch {
+    /* best effort */
+  }
 
   io.copyFileSync(legacyData, paths.dataFile)
-  try { io.chmodSync(paths.dataFile, 0o600) } catch { /* best effort */ }
+  try {
+    io.chmodSync(paths.dataFile, 0o600)
+  } catch {
+    /* best effort */
+  }
 
   const legacyCredentials = path.join(paths.legacyDirectory, 'credentials.json')
   if (io.existsSync(legacyCredentials)) {
     io.copyFileSync(legacyCredentials, paths.credentialsFile)
-    try { io.chmodSync(paths.credentialsFile, 0o600) } catch { /* best effort */ }
+    try {
+      io.chmodSync(paths.credentialsFile, 0o600)
+    } catch {
+      /* best effort */
+    }
   }
   return { migrated: true }
 }
@@ -107,9 +119,11 @@ async function snapshotWithOperations(store, options = {}) {
 
 /** 端口路由的错误结构沿用 dsh-local-services：`{ ok: false, error }`。 */
 function isPortError(error) {
-  return Number.isInteger(error?.status)
-    && typeof error?.code === 'string'
-    && error.code.startsWith('E_')
+  return (
+    Number.isInteger(error?.status) &&
+    typeof error?.code === 'string' &&
+    error.code.startsWith('E_')
+  )
 }
 
 function sendError(response, error) {
@@ -123,18 +137,22 @@ function sendError(response, error) {
   const known = error instanceof DeploymentError || error instanceof CredentialError
   const info = known
     ? { code: error.code, message: error.message, detail: error.detail ?? null }
-    : { code: 'internal', message: String(error?.message ?? error ?? 'Unknown error'), detail: null }
+    : {
+        code: 'internal',
+        message: String(error?.message ?? error ?? 'Unknown error'),
+        detail: null,
+      }
   let status = 500
   if (
-    info.code === 'invalid_repo'
-    || info.code === 'invalid_path'
-    || info.code === 'invalid_json'
-    || info.code === 'body_too_large'
-    || info.code === 'invalid_host'
-    || info.code === 'invalid_token'
-    || info.code === 'invalid_name'
-    || info.code === 'credential_limit'
-    || info.code === 'invalid_branch'
+    info.code === 'invalid_repo' ||
+    info.code === 'invalid_path' ||
+    info.code === 'invalid_json' ||
+    info.code === 'body_too_large' ||
+    info.code === 'invalid_host' ||
+    info.code === 'invalid_token' ||
+    info.code === 'invalid_name' ||
+    info.code === 'credential_limit' ||
+    info.code === 'invalid_branch'
   ) {
     status = 400
   } else if (info.code === 'duplicate') {
@@ -153,7 +171,7 @@ function readJsonBody(request) {
   return new Promise((resolve, reject) => {
     let size = 0
     const chunks = []
-    request.on('data', (chunk) => {
+    request.on('data', chunk => {
       size += chunk.length
       if (size > MAX_BODY_BYTES) {
         reject(new DeploymentError('body_too_large', 'Request body is too large'))
@@ -175,26 +193,36 @@ function readJsonBody(request) {
         reject(new DeploymentError('invalid_json', 'Request body must be valid JSON'))
       }
     })
-    request.on('error', (error) => {
-      reject(new DeploymentError('invalid_json', 'The request body could not be read', String(error?.message ?? error)))
+    request.on('error', error => {
+      reject(
+        new DeploymentError(
+          'invalid_json',
+          'The request body could not be read',
+          String(error?.message ?? error),
+        ),
+      )
     })
   })
 }
 
 function isLoopback(address) {
   if (typeof address !== 'string' || !address) return true
-  return address === '::1'
-    || address === '127.0.0.1'
-    || address.startsWith('127.')
-    || address.startsWith('::ffff:127.')
+  return (
+    address === '::1' ||
+    address === '127.0.0.1' ||
+    address.startsWith('127.') ||
+    address.startsWith('::ffff:127.')
+  )
 }
 
 function isLoopbackHostname(hostname) {
-  return hostname === 'localhost'
-    || hostname === '::1'
-    || hostname === '[::1]'
-    || hostname === '127.0.0.1'
-    || hostname.startsWith('127.')
+  return (
+    hostname === 'localhost' ||
+    hostname === '::1' ||
+    hostname === '[::1]' ||
+    hostname === '127.0.0.1' ||
+    hostname.startsWith('127.')
+  )
 }
 
 function isLoopbackHostHeader(value) {
@@ -239,7 +267,10 @@ export function apply(ctx, config = {}) {
   try {
     const result = migrateLegacyData(paths)
     if (result.migrated) {
-      console.info('[local-server-panel] copied legacy deployment-manager data into', paths.directory)
+      console.info(
+        '[local-server-panel] copied legacy deployment-manager data into',
+        paths.directory,
+      )
     }
   } catch (error) {
     // 迁移失败不阻塞启动：旧数据保持原样，新目录稍后由存储模块自行创建。
@@ -247,11 +278,13 @@ export function apply(ctx, config = {}) {
   }
 
   const credentials = config.credentials ?? new CredentialStore({ dataFile: paths.credentialsFile })
-  const store = config.store ?? new ProjectStore({
-    dataFile: paths.dataFile,
-    credentials,
-    seed: config.seed !== false,
-  })
+  const store =
+    config.store ??
+    new ProjectStore({
+      dataFile: paths.dataFile,
+      credentials,
+      seed: config.seed !== false,
+    })
   // 允许测试注入扫描器，生产环境使用真实实现（缓存与去重由扫描器自己维护）。
   const scanner = config.scanner ?? createPortScanner()
 
@@ -262,7 +295,7 @@ export function apply(ctx, config = {}) {
   } catch {
     // 工作目录服务是可选的；没有它插件也能正常工作。
   }
-  store.init(seedDirectories).catch((error) => {
+  store.init(seedDirectories).catch(error => {
     console.warn('[local-server-panel] project store initialization failed:', error)
   })
 
@@ -274,12 +307,12 @@ export function apply(ctx, config = {}) {
    */
   async function portPayload(force) {
     const data = await scanner.list(force)
-    let projects = []
+    let projects
     try {
       await store.ready
       // 快照缓存是 ProjectStore 的只读视图；缺失时退回配置项（只有 localPath）。
       const cache = store.projectCache instanceof Map ? store.projectCache : null
-      projects = store.listConfigs().map((config) => cache?.get(config.id) ?? config)
+      projects = store.listConfigs().map(config => cache?.get(config.id) ?? config)
     } catch {
       // 项目仓库不可用时端口照常返回，只是没有关联。
       projects = []
@@ -370,7 +403,9 @@ export function apply(ctx, config = {}) {
 
     const pathname = pathnameOf(request)
     if (!pathname.startsWith(API_PREFIX)) {
-      sendJson(response, 404, { error: { code: 'not_found', message: 'Unknown local-server-panel route' } })
+      sendJson(response, 404, {
+        error: { code: 'not_found', message: 'Unknown local-server-panel route' },
+      })
       return
     }
     const suffix = pathname.slice(API_PREFIX.length).replace(/\/+$/, '') || '/'
@@ -403,13 +438,22 @@ export function apply(ctx, config = {}) {
     if (method === 'GET' && suffix === '/projects/branches') {
       await store.ready
       if (store.initError) {
-        throw new DeploymentError('store_unavailable', 'The project store could not be initialized', store.initError)
+        throw new DeploymentError(
+          'store_unavailable',
+          'The project store could not be initialized',
+          store.initError,
+        )
       }
       const projectId = searchParamsOf(request).get('id') || ''
       const project = store.projectById(projectId)
       if (!project) throw new DeploymentError('unknown_project', 'Project not found')
       const auth = store.authFor(project)
-      const info = await store.fetchBranches(project, forceRequested(request), auth.token, auth.credential)
+      const info = await store.fetchBranches(
+        project,
+        forceRequested(request),
+        auth.token,
+        auth.credential,
+      )
       sendJson(response, 200, info)
       return
     }
@@ -515,24 +559,27 @@ export function apply(ctx, config = {}) {
       return
     }
 
-    sendJson(response, 404, { error: { code: 'not_found', message: 'Unknown local-server-panel route' } })
+    sendJson(response, 404, {
+      error: { code: 'not_found', message: 'Unknown local-server-panel route' },
+    })
   }
 
   ctx.effect(
-    () => ctx.webServer.register({
-      kind: 'prefix',
-      path: API_PREFIX,
-      handler: (request, response) => {
-        handle(request, response).catch((error) => {
-          console.warn('[local-server-panel] request failed:', error?.message ?? error)
-          try {
-            sendError(response, error)
-          } catch {
-            // socket 可能已经断开，没有其他需要清理的资源。
-          }
-        })
-      },
-    }),
+    () =>
+      ctx.webServer.register({
+        kind: 'prefix',
+        path: API_PREFIX,
+        handler: (request, response) => {
+          handle(request, response).catch(error => {
+            console.warn('[local-server-panel] request failed:', error?.message ?? error)
+            try {
+              sendError(response, error)
+            } catch {
+              // socket 可能已经断开，没有其他需要清理的资源。
+            }
+          })
+        },
+      }),
     'local-server-panel: HTTP API',
   )
 }

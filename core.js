@@ -11,12 +11,7 @@ import path from 'node:path'
 import os from 'node:os'
 import { execFile } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
-import {
-  apiBaseForHost,
-  normalizeHost,
-  redact,
-  webBaseForHost,
-} from './credentials.js'
+import { apiBaseForHost, normalizeHost, redact, webBaseForHost } from './credentials.js'
 import { recordOperation, withOperationProject } from './operations.js'
 
 const GITHUB_TIMEOUT_MS = 15_000
@@ -52,12 +47,18 @@ function errorInfo(error) {
 }
 
 function firstLine(text) {
-  return String(text || '').split(/\r?\n/).find(line => line.trim())?.trim().slice(0, 300) ?? ''
+  return (
+    String(text || '')
+      .split(/\r?\n/)
+      .find(line => line.trim())
+      ?.trim()
+      .slice(0, 300) ?? ''
+  )
 }
 
 /** Run one command without a shell and resolve every outcome. */
 function run(command, args, options = {}) {
-  return new Promise((resolve) => {
+  return new Promise(resolve => {
     const child = execFile(
       command,
       args,
@@ -135,7 +136,9 @@ export function parseGitHubUrl(input) {
   if (match) return buildRepo('github.com', match[1], match[2])
 
   // SCP-style remote: `git@host:owner/repo.git`, `host:owner/repo`.
-  match = raw.match(/^(?:[A-Za-z0-9._-]+@)?([A-Za-z0-9.-]+):([A-Za-z0-9_.-]+)\/([A-Za-z0-9_.-]+?)(?:\.git)?$/)
+  match = raw.match(
+    /^(?:[A-Za-z0-9._-]+@)?([A-Za-z0-9.-]+):([A-Za-z0-9_.-]+)\/([A-Za-z0-9_.-]+?)(?:\.git)?$/,
+  )
   if (match && !raw.includes('://')) return buildRepo(match[1], match[2], match[3])
 
   // URL form. A bare `host/owner/repo` is accepted only when the first
@@ -143,7 +146,8 @@ export function parseGitHubUrl(input) {
   let text = raw
   if (!/^[a-z][a-z0-9+.-]*:\/\//i.test(text)) {
     const first = text.split('/')[0] || ''
-    if (!first.includes(':') && !/^(?:www\.)?[A-Za-z0-9.-]+\.[A-Za-z0-9.-]+$/.test(first)) return null
+    if (!first.includes(':') && !/^(?:www\.)?[A-Za-z0-9.-]+\.[A-Za-z0-9.-]+$/.test(first))
+      return null
     text = `https://${text}`
   }
   let url
@@ -184,7 +188,7 @@ export function normalizeBranchName(input) {
   if (typeof input !== 'string') return null
   const value = input.trim().replace(/^refs\/heads\//i, '')
   if (!value || value.length > 255) return null
-  if (/[\s\u0000-\u001f\u007f~^:?*\[\\]/.test(value)) return null
+  if (/[\s\u0000-\u001f\u007f~^:?*[\\]/.test(value)) return null
   if (value.includes('..') || value.includes('@{') || value.includes('//')) return null
   if (value.startsWith('/') || value.endsWith('/')) return null
   if (value.endsWith('.') || value.endsWith('.lock')) return null
@@ -198,7 +202,8 @@ export function normalizeLocalPath(input) {
   let value = input.trim()
   if (!value) return null
   if (value === '~') value = os.homedir()
-  else if (value.startsWith('~/') || value.startsWith('~\\')) value = path.join(os.homedir(), value.slice(2))
+  else if (value.startsWith('~/') || value.startsWith('~\\'))
+    value = path.join(os.homedir(), value.slice(2))
   return path.resolve(value)
 }
 
@@ -206,9 +211,7 @@ export function normalizeLocalPath(input) {
 export function parseSemver(value) {
   if (typeof value !== 'string') return null
   const cleaned = value.trim().replace(/^[vV]/, '')
-  const match = cleaned.match(
-    /(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?(?:\+[0-9A-Za-z.-]+)?/,
-  )
+  const match = cleaned.match(/(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?(?:\+[0-9A-Za-z.-]+)?/)
   if (!match) return null
   return {
     major: Number(match[1]),
@@ -238,7 +241,8 @@ export function compareSemver(leftValue, rightValue) {
     const leftNumeric = /^\d+$/.test(leftPart)
     const rightNumeric = /^\d+$/.test(rightPart)
     if (leftNumeric && rightNumeric) {
-      if (Number(leftPart) !== Number(rightPart)) return Number(leftPart) > Number(rightPart) ? 1 : -1
+      if (Number(leftPart) !== Number(rightPart))
+        return Number(leftPart) > Number(rightPart) ? 1 : -1
     } else if (leftNumeric) {
       return -1
     } else if (rightNumeric) {
@@ -252,7 +256,9 @@ export function compareSemver(leftValue, rightValue) {
 
 /** Pick the highest semantic tag, falling back to the first tag. */
 export function pickBestTag(tags) {
-  const list = (Array.isArray(tags) ? tags : []).filter(tag => typeof tag === 'string' && tag.trim())
+  const list = (Array.isArray(tags) ? tags : []).filter(
+    tag => typeof tag === 'string' && tag.trim(),
+  )
   if (list.length === 0) return null
   const versioned = list
     .map(tag => ({ tag, semver: parseSemver(tag) }))
@@ -300,7 +306,9 @@ export function commitFromVersion(version) {
 /** Split a `git describe` result into its base tag and distance. */
 export function parseDescribeVersion(value) {
   if (!value) return null
-  const text = String(value).trim().replace(/-dirty$/i, '')
+  const text = String(value)
+    .trim()
+    .replace(/-dirty$/i, '')
   const match = text.match(/^(.*?)-(\d+)-g([0-9a-f]+)$/i)
   if (match) {
     return {
@@ -352,7 +360,8 @@ export function normalizeComposePorts(value) {
     }
     if (!entry || typeof entry !== 'object') continue
     if (String(entry.protocol || 'tcp').toLowerCase() !== 'tcp') continue
-    if (entry.published === undefined || entry.published === null || entry.published === '') continue
+    if (entry.published === undefined || entry.published === null || entry.published === '')
+      continue
     add(entry.published, entry.target, typeof entry.host_ip === 'string' ? entry.host_ip : null)
   }
   return ports.sort((left, right) => left.published - right.published)
@@ -387,10 +396,7 @@ function containerPorts(container) {
 }
 
 function isLoopbackHost(value) {
-  return value === 'localhost'
-    || value === '127.0.0.1'
-    || value === '::1'
-    || value === '[::1]'
+  return value === 'localhost' || value === '127.0.0.1' || value === '::1' || value === '[::1]'
 }
 
 function isWildcardHost(value) {
@@ -460,16 +466,18 @@ function imageSourceMatches(source, repoUrl) {
   const left = parseGitHubUrl(source)
   const right = parseGitHubUrl(repoUrl)
   return Boolean(
-    left
-      && right
-      && left.host.toLowerCase() === right.host.toLowerCase()
-      && left.owner.toLowerCase() === right.owner.toLowerCase()
-      && left.repo.toLowerCase() === right.repo.toLowerCase(),
+    left &&
+    right &&
+    left.host.toLowerCase() === right.host.toLowerCase() &&
+    left.owner.toLowerCase() === right.owner.toLowerCase() &&
+    left.repo.toLowerCase() === right.repo.toLowerCase(),
   )
 }
 
 function normalizeImagePart(value) {
-  return String(value || '').toLowerCase().replace(/[^a-z0-9]/g, '')
+  return String(value || '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]/g, '')
 }
 
 function imageLooksLikeRepo(service, project) {
@@ -478,8 +486,7 @@ function imageLooksLikeRepo(service, project) {
   const source = String(service.image || '').split('@')[0]
   const slash = source.lastIndexOf('/')
   const imageName = (slash >= 0 ? source.slice(slash + 1) : source).split(':')[0]
-  return normalizeImagePart(imageName) === repoName
-    || normalizeImagePart(service.name) === repoName
+  return normalizeImagePart(imageName) === repoName || normalizeImagePart(service.name) === repoName
 }
 
 function readPackageVersion(dir) {
@@ -522,7 +529,7 @@ function runGit(cwd, args, timeout = 10_000) {
       GIT_TERMINAL_PROMPT: '0',
       GIT_OPTIONAL_LOCKS: '0',
     },
-  }).then((result) => {
+  }).then(result => {
     recordOperation({
       at: startedAt,
       kind: 'git',
@@ -533,7 +540,9 @@ function runGit(cwd, args, timeout = 10_000) {
       durationMs: Date.now() - startedAt,
       error: result.ok
         ? null
-        : (result.timedOut ? 'timeout' : (firstLine(result.stderr) || firstLine(result.error?.message) || null)),
+        : result.timedOut
+          ? 'timeout'
+          : firstLine(result.stderr) || firstLine(result.error?.message) || null,
     })
     return result
   })
@@ -565,7 +574,9 @@ async function inspectGit(dir, expectedRepoUrl) {
       ? { code: 'not_git', message: 'The local directory is not a Git repository' }
       : {
           code: 'git_failed',
-          message: firstLine(inside.stderr || inside.error?.message) || 'git could not read the local directory',
+          message:
+            firstLine(inside.stderr || inside.error?.message) ||
+            'git could not read the local directory',
         }
     return base
   }
@@ -612,10 +623,8 @@ async function inspectGit(dir, expectedRepoUrl) {
     base.describeTag = described.tag
     base.describeDistance = described.distance
   }
-  base.repoVersion = base.exactTag
-    || (base.describeTag ? base.describe : null)
-    || base.commitShort
-    || null
+  base.repoVersion =
+    base.exactTag || (base.describeTag ? base.describe : null) || base.commitShort || null
   return base
 }
 
@@ -685,7 +694,10 @@ function parseComposeFallback(text) {
       const key = keyMatch[1]
       const value = keyMatch[2].trim()
       if (key === 'image') {
-        current.image = value.replace(/#.*$/, '').trim().replace(/^["']|["']$/g, '')
+        current.image = value
+          .replace(/#.*$/, '')
+          .trim()
+          .replace(/^["']|["']$/g, '')
         listKey = null
       } else if (key === 'depends_on') {
         if (value.startsWith('[')) {
@@ -701,11 +713,13 @@ function parseComposeFallback(text) {
         }
       } else if (key === 'ports') {
         if (value.startsWith('[')) {
-          current.ports.push(...value
-            .slice(1, value.lastIndexOf(']'))
-            .split(',')
-            .map(item => item.trim().replace(/^["']|["']$/g, ''))
-            .filter(Boolean))
+          current.ports.push(
+            ...value
+              .slice(1, value.lastIndexOf(']'))
+              .split(',')
+              .map(item => item.trim().replace(/^["']|["']$/g, ''))
+              .filter(Boolean),
+          )
           listKey = null
         } else {
           listKey = 'ports'
@@ -819,10 +833,12 @@ function runCompose(dir, composeFile, args) {
 }
 
 function isMissingCommand(result) {
-  return result?.code === 'ENOENT'
-    || /executable file not found|command not found|not recognized as an internal or external command/i.test(
+  return (
+    result?.code === 'ENOENT' ||
+    /executable file not found|command not found|not recognized as an internal or external command/i.test(
       result?.stderr || '',
     )
+  )
 }
 
 async function inspectCompose(dir, project) {
@@ -844,7 +860,13 @@ async function inspectCompose(dir, project) {
     }
   }
 
-  let configResult = await runCompose(dir, composePath, ['--profile', '*', 'config', '--format', 'json'])
+  let configResult = await runCompose(dir, composePath, [
+    '--profile',
+    '*',
+    'config',
+    '--format',
+    'json',
+  ])
   if (!configResult.ok && /unknown flag|profile/i.test(configResult.stderr || '')) {
     // Older Compose releases do not accept the wildcard profile. Retry with the
     // default profile so status remains usable; profile-gated dependencies stay
@@ -870,7 +892,8 @@ async function inspectCompose(dir, project) {
   const containerGroups = groupContainers(containers)
 
   const configured = []
-  const configuredServices = config?.services && typeof config.services === 'object' ? config.services : null
+  const configuredServices =
+    config?.services && typeof config.services === 'object' ? config.services : null
   if (configuredServices) {
     for (const [name, spec] of Object.entries(configuredServices)) {
       configured.push({
@@ -881,10 +904,12 @@ async function inspectCompose(dir, project) {
       })
     }
   } else if (fallback && fallback.length > 0) {
-    configured.push(...fallback.map(service => ({
-      ...service,
-      publishedPorts: normalizeComposePorts(service.ports),
-    })))
+    configured.push(
+      ...fallback.map(service => ({
+        ...service,
+        publishedPorts: normalizeComposePorts(service.ports),
+      })),
+    )
   }
   if (configured.length === 0) {
     for (const [name, list] of containerGroups) {
@@ -910,7 +935,8 @@ async function inspectCompose(dir, project) {
   for (const service of configured) {
     const container = pickContainer(containerGroups.get(service.name))
     const state = container ? String(container.State || '').toLowerCase() || 'unknown' : 'missing'
-    const exitCode = container && container.ExitCode !== undefined ? Number(container.ExitCode) : null
+    const exitCode =
+      container && container.ExitCode !== undefined ? Number(container.ExitCode) : null
     const kind = initNames.has(service.name) ? 'init' : 'service'
     const image = (typeof container?.Image === 'string' && container.Image) || service.image || null
     const completed = kind === 'init' && state === 'exited' && exitCode === 0
@@ -930,7 +956,10 @@ async function inspectCompose(dir, project) {
       exitCode: Number.isFinite(exitCode) ? exitCode : null,
       containerName: typeof container?.Name === 'string' ? container.Name : null,
       completed,
-      failed: !completed && (state === 'exited' || state === 'dead') && (Number.isFinite(exitCode) ? exitCode : 0) !== 0,
+      failed:
+        !completed &&
+        (state === 'exited' || state === 'dead') &&
+        (Number.isFinite(exitCode) ? exitCode : 0) !== 0,
       ports,
       addresses,
       publishedPorts: Array.isArray(service.publishedPorts) ? service.publishedPorts : [],
@@ -942,7 +971,8 @@ async function inspectCompose(dir, project) {
     if (seen.has(name)) continue
     const container = pickContainer(list)
     const state = container ? String(container.State || '').toLowerCase() || 'unknown' : 'missing'
-    const exitCode = container && container.ExitCode !== undefined ? Number(container.ExitCode) : null
+    const exitCode =
+      container && container.ExitCode !== undefined ? Number(container.ExitCode) : null
     const image = typeof container?.Image === 'string' ? container.Image : null
     const ports = containerPorts(container)
     const addresses = serviceAddresses(ports)
@@ -960,7 +990,9 @@ async function inspectCompose(dir, project) {
       exitCode: Number.isFinite(exitCode) ? exitCode : null,
       containerName: typeof container?.Name === 'string' ? container.Name : null,
       completed: false,
-      failed: (state === 'exited' || state === 'dead') && (Number.isFinite(exitCode) ? exitCode : 0) !== 0,
+      failed:
+        (state === 'exited' || state === 'dead') &&
+        (Number.isFinite(exitCode) ? exitCode : 0) !== 0,
       ports,
       addresses,
       publishedPorts: [],
@@ -978,7 +1010,9 @@ async function inspectCompose(dir, project) {
   } else if (!configResult.ok && !psResult.ok) {
     error = {
       code: 'compose_unavailable',
-      message: firstLine(configResult.stderr || psResult.stderr) || 'docker compose could not inspect the project',
+      message:
+        firstLine(configResult.stderr || psResult.stderr) ||
+        'docker compose could not inspect the project',
     }
   } else if (!configResult.ok) {
     error = {
@@ -996,23 +1030,27 @@ async function inspectCompose(dir, project) {
   // A service with no container is usually an optional Compose profile. Count
   // it only when a running service requires it, so unrelated optional profiles
   // do not turn an otherwise healthy stack into "partial".
-  const considered = longRunning.filter((service) => {
+  const considered = longRunning.filter(service => {
     if (service.state !== 'missing') return true
-    return longRunning.some(other => (
-      other.state === 'running'
-      && other.dependsOn.some(dependency => dependency.name === service.name)
-    ))
+    return longRunning.some(
+      other =>
+        other.state === 'running' &&
+        other.dependsOn.some(dependency => dependency.name === service.name),
+    )
   })
   const runningCount = considered.filter(service => service.state === 'running').length
   const failed = services.filter(service => service.failed).length
   const total = considered.length
-  const primary = longRunning.find(service => imageSourceMatches(service.imageSource, project.repoUrl))
-    || longRunning.find(service => imageLooksLikeRepo(service, project))
-    || longRunning.find(service => service.ports.some(port => [80, 8080, 8000, 3000, 5000, 5173, 9000].includes(port.target)))
-    || longRunning.find(service => service.dependsOn.length > 0)
-    || longRunning.find(service => service.state === 'running')
-    || longRunning[0]
-    || null
+  const primary =
+    longRunning.find(service => imageSourceMatches(service.imageSource, project.repoUrl)) ||
+    longRunning.find(service => imageLooksLikeRepo(service, project)) ||
+    longRunning.find(service =>
+      service.ports.some(port => [80, 8080, 8000, 3000, 5000, 5173, 9000].includes(port.target)),
+    ) ||
+    longRunning.find(service => service.dependsOn.length > 0) ||
+    longRunning.find(service => service.state === 'running') ||
+    longRunning[0] ||
+    null
   const dependencyServices = []
   for (const dependency of primary?.dependsOn || []) {
     const service = services.find(item => item.name === dependency.name && item.kind !== 'init')
@@ -1020,7 +1058,8 @@ async function inspectCompose(dir, project) {
   }
   if (dependencyServices.length === 0 && primary) {
     for (const service of longRunning) {
-      if (service.name !== primary.name && !dependencyServices.includes(service)) dependencyServices.push(service)
+      if (service.name !== primary.name && !dependencyServices.includes(service))
+        dependencyServices.push(service)
     }
   }
   for (const service of services) {
@@ -1096,10 +1135,11 @@ function chooseVersion(git, compose, project) {
     }
   }
   candidates.sort((left, right) => compareSemver(right.version, left.version))
-  const docker = candidates.find(candidate => candidate.matchesRepo)
-    || candidates.find(candidate => imageLooksLikeRepo(candidate.serviceInfo, project))
-    || (longRunning.length === 1 ? candidates[0] : null)
-    || null
+  const docker =
+    candidates.find(candidate => candidate.matchesRepo) ||
+    candidates.find(candidate => imageLooksLikeRepo(candidate.serviceInfo, project)) ||
+    (longRunning.length === 1 ? candidates[0] : null) ||
+    null
 
   const gitVersion = git.exactTag || git.describeTag || git.commitShort || null
   const packageVersion = git.packageVersion || null
@@ -1187,7 +1227,9 @@ export async function inspectLocal(project) {
       local: emptyLocal(),
       running: emptyRunning(),
       services: [],
-      errors: [{ scope: 'path', code: 'path_missing', message: 'The local directory does not exist' }],
+      errors: [
+        { scope: 'path', code: 'path_missing', message: 'The local directory does not exist' },
+      ],
     }
   }
   if (!stat.isDirectory()) {
@@ -1195,7 +1237,9 @@ export async function inspectLocal(project) {
       local: { ...emptyLocal(), exists: true },
       running: emptyRunning(),
       services: [],
-      errors: [{ scope: 'path', code: 'path_not_directory', message: 'The local path is not a directory' }],
+      errors: [
+        { scope: 'path', code: 'path_not_directory', message: 'The local path is not a directory' },
+      ],
     }
   }
 
@@ -1232,8 +1276,12 @@ async function githubJson(url, token = null, credential = null) {
     ? {
         host: typeof credential.host === 'string' ? credential.host : null,
         source: typeof credential.source === 'string' ? credential.source : 'anonymous',
-        ...(typeof credential.name === 'string' && credential.name ? { name: credential.name } : {}),
-        ...(typeof credential.variable === 'string' && credential.variable ? { variable: credential.variable } : {}),
+        ...(typeof credential.name === 'string' && credential.name
+          ? { name: credential.name }
+          : {}),
+        ...(typeof credential.variable === 'string' && credential.variable
+          ? { variable: credential.variable }
+          : {}),
       }
     : null
   let response
@@ -1255,11 +1303,7 @@ async function githubJson(url, token = null, credential = null) {
       error: detail,
       credential: operationCredential,
     })
-    throw new DeploymentError(
-      'github_network',
-      'GitHub API request failed',
-      detail,
-    )
+    throw new DeploymentError('github_network', 'GitHub API request failed', detail)
   }
   recordOperation({
     at: startedAt,
@@ -1295,10 +1339,7 @@ async function githubJson(url, token = null, credential = null) {
     throw new DeploymentError('github_auth', 'GitHub API token is invalid or expired')
   }
   if (!response.ok) {
-    throw new DeploymentError(
-      'github_error',
-      `GitHub API responded with ${response.status}`,
-    )
+    throw new DeploymentError('github_error', `GitHub API responded with ${response.status}`)
   }
   try {
     return { status: response.status, data: await response.json() }
@@ -1400,7 +1441,10 @@ export async function fetchTagsInfo(project, token = null, credential = null) {
  * baseline branch. Without a baseline no commit request is made: the release
  * axis does not need one, and the commit axis is disabled.
  */
-export async function fetchLatestInfo(project, { baseline = null, token = null, credential = null } = {}) {
+export async function fetchLatestInfo(
+  project,
+  { baseline = null, token = null, credential = null } = {},
+) {
   const repo = parseGitHubUrl(project.repoUrl)
   if (!repo) throw new DeploymentError('invalid_repo', 'Invalid GitHub repository URL')
   const apiBase = apiBaseForHost(repo.host)
@@ -1412,7 +1456,11 @@ export async function fetchLatestInfo(project, { baseline = null, token = null, 
   const [releaseSettled, commitsSettled] = await Promise.allSettled([
     githubJson(`${base}/releases/latest`, token, credential),
     baseline
-      ? githubJson(`${base}/commits?per_page=1&sha=${encodeURIComponent(baseline)}`, token, credential)
+      ? githubJson(
+          `${base}/commits?per_page=1&sha=${encodeURIComponent(baseline)}`,
+          token,
+          credential,
+        )
       : Promise.resolve(null),
   ])
 
@@ -1449,11 +1497,12 @@ export async function fetchLatestInfo(project, { baseline = null, token = null, 
     result.kind = 'release'
     result.version = typeof release.tag_name === 'string' ? release.tag_name : null
     result.name = typeof release.name === 'string' ? release.name : result.version
-    result.url = typeof release.html_url === 'string'
-      ? release.html_url
-      : result.version
-        ? `${repo.url}/releases/tag/${encodeURIComponent(result.version)}`
-        : null
+    result.url =
+      typeof release.html_url === 'string'
+        ? release.html_url
+        : result.version
+          ? `${repo.url}/releases/tag/${encodeURIComponent(result.version)}`
+          : null
     result.publishedAt = typeof release.published_at === 'string' ? release.published_at : null
   }
 
@@ -1498,17 +1547,18 @@ export async function fetchLatestInfo(project, { baseline = null, token = null, 
   }
   result.versionError = versionError
   const repositoryNotFound = Boolean(
-    !baseline
-    && !result.version
-    && !result.commit
-    && releaseNotFound
-    && tagsNotFound
-    && commitsNotFound,
+    !baseline &&
+    !result.version &&
+    !result.commit &&
+    releaseNotFound &&
+    tagsNotFound &&
+    commitsNotFound,
   )
   // A missing baseline branch is a commit-axis problem, not a repository
   // failure; keep it in `commitError` instead of failing the whole check.
-  const axisError = versionError
-    || (result.commitError && result.commitError.code !== 'baseline_not_found'
+  const axisError =
+    versionError ||
+    (result.commitError && result.commitError.code !== 'baseline_not_found'
       ? result.commitError
       : null)
   result.error = result.version
@@ -1523,7 +1573,10 @@ export async function fetchLatestInfo(project, { baseline = null, token = null, 
 export async function fetchCompareInfo(project, base, head, token = null, credential = null) {
   const repo = parseGitHubUrl(project.repoUrl)
   if (!repo) {
-    return { status: 'unknown', error: { code: 'invalid_repo', message: 'Invalid GitHub repository URL' } }
+    return {
+      status: 'unknown',
+      error: { code: 'invalid_repo', message: 'Invalid GitHub repository URL' },
+    }
   }
   const apiBase = apiBaseForHost(repo.host)
   if (!apiBase) {
@@ -1538,7 +1591,10 @@ export async function fetchCompareInfo(project, base, head, token = null, creden
     if (response.notFound) {
       return {
         status: 'unknown',
-        error: { code: 'compare_not_found', message: 'GitHub could not compare the deployed commit with the baseline' },
+        error: {
+          code: 'compare_not_found',
+          message: 'GitHub could not compare the deployed commit with the baseline',
+        },
       }
     }
     const data = response.data ?? {}
@@ -1585,9 +1641,8 @@ export function deployedReleaseVersion(local, deployed) {
  * branch. No baseline means no commit comparison.
  */
 export function evaluateUpdate(local, latest, compare, deployed, baseline = null) {
-  const latestVersion = latest?.kind === 'release' || latest?.kind === 'tag'
-    ? (latest.version ?? null)
-    : null
+  const latestVersion =
+    latest?.kind === 'release' || latest?.kind === 'tag' ? (latest.version ?? null) : null
   const deployedVersion = deployedReleaseVersion(local, deployed)
   const releaseComparable = Boolean(deployedVersion && latestVersion)
   const releaseAvailable = Boolean(
@@ -1614,12 +1669,10 @@ export function evaluateUpdate(local, latest, compare, deployed, baseline = null
   const behindBy = compare?.behindBy ?? null
   const aheadBy = compare?.aheadBy ?? null
   const commitAvailable = Boolean(
-    deployedCommit
-      && baselineCommit
-      && !sameCommit
-      && (status === 'behind'
-        || status === 'diverged'
-        || (Number.isFinite(behindBy) && behindBy > 0)),
+    deployedCommit &&
+    baselineCommit &&
+    !sameCommit &&
+    (status === 'behind' || status === 'diverged' || (Number.isFinite(behindBy) && behindBy > 0)),
   )
   let commitError = null
   if (deployed?.unresolved) {
@@ -1733,7 +1786,8 @@ export class ProjectStore {
           this.data = {
             schemaVersion: 1,
             projects,
-            updatedAt: typeof parsed?.updatedAt === 'string' ? parsed.updatedAt : new Date().toISOString(),
+            updatedAt:
+              typeof parsed?.updatedAt === 'string' ? parsed.updatedAt : new Date().toISOString(),
           }
         } catch {
           this.backupInvalidFile()
@@ -1786,14 +1840,21 @@ export class ProjectStore {
       if (!remote.ok) continue
       const repo = parseGitHubUrl(remote.stdout.trim())
       if (!repo) continue
-      if (repo.owner.toLowerCase() !== 'tencent' || repo.repo.toLowerCase() !== 'loopforge') continue
+      if (repo.owner.toLowerCase() !== 'tencent' || repo.repo.toLowerCase() !== 'loopforge')
+        continue
       const project = normalizeProject({
         repoUrl: repo.url,
         localPath: dir,
         name: repo.name,
       })
       if (!project) continue
-      if (this.data.projects.some(existing => existing.repoUrl === project.repoUrl && existing.localPath === project.localPath)) continue
+      if (
+        this.data.projects.some(
+          existing =>
+            existing.repoUrl === project.repoUrl && existing.localPath === project.localPath,
+        )
+      )
+        continue
       this.data.projects.push(project)
       added += 1
     }
@@ -1828,8 +1889,13 @@ export class ProjectStore {
     } catch {
       throw new DeploymentError('invalid_path', 'The local directory does not exist', resolved)
     }
-    if (!stat.isDirectory()) throw new DeploymentError('invalid_path', 'The local path is not a directory', resolved)
-    if (this.data.projects.some(project => project.repoUrl === repo.url && project.localPath === resolved)) {
+    if (!stat.isDirectory())
+      throw new DeploymentError('invalid_path', 'The local path is not a directory', resolved)
+    if (
+      this.data.projects.some(
+        project => project.repoUrl === repo.url && project.localPath === resolved,
+      )
+    ) {
       throw new DeploymentError('duplicate', 'This project is already added')
     }
     const now = new Date().toISOString()
@@ -1904,7 +1970,8 @@ export class ProjectStore {
     if (resolved) {
       const credential = { host: repo.host, source: resolved.source }
       if (resolved.source === 'credential') credential.name = resolved.name ?? ''
-      if (resolved.source === 'environment' && resolved.variable) credential.variable = resolved.variable
+      if (resolved.source === 'environment' && resolved.variable)
+        credential.variable = resolved.variable
       return { token: resolved.token, credential }
     }
     return {
@@ -2033,7 +2100,14 @@ export class ProjectStore {
       } else {
         // base = baseline branch HEAD, head = deployed commit:
         // behindBy is the number of baseline commits the deployment lacks.
-        compare = await this.compare(project, latest.commit, deployed.commit, force, token, credential)
+        compare = await this.compare(
+          project,
+          latest.commit,
+          deployed.commit,
+          force,
+          token,
+          credential,
+        )
       }
     }
 
@@ -2063,7 +2137,9 @@ export class ProjectStore {
   async buildSnapshot() {
     const missing = this.data.projects.filter(project => !this.projectCache.has(project.id))
     if (missing.length > 0) {
-      await mapLimit(missing, 3, project => withOperationProject(project.id, () => this.inspect(project, false)))
+      await mapLimit(missing, 3, project =>
+        withOperationProject(project.id, () => this.inspect(project, false)),
+      )
     }
     const projects = this.data.projects
       .map(project => this.projectCache.get(project.id))
@@ -2074,8 +2150,11 @@ export class ProjectStore {
       running: projects.filter(project => project.running?.state === 'running').length,
       partial: projects.filter(project => project.running?.state === 'partial').length,
       stopped: projects.filter(project => project.running?.state === 'stopped').length,
-      unknown: projects.filter(project => !project.running || project.running.state === 'unknown').length,
-      withErrors: projects.filter(project => Array.isArray(project.errors) && project.errors.length > 0).length,
+      unknown: projects.filter(project => !project.running || project.running.state === 'unknown')
+        .length,
+      withErrors: projects.filter(
+        project => Array.isArray(project.errors) && project.errors.length > 0,
+      ).length,
       checkedAt: new Date().toISOString(),
     }
     return {
@@ -2089,7 +2168,11 @@ export class ProjectStore {
   async snapshot({ force = false, projectId = null } = {}) {
     await this.ready
     if (this.initError) {
-      throw new DeploymentError('store_unavailable', 'The project store could not be initialized', this.initError)
+      throw new DeploymentError(
+        'store_unavailable',
+        'The project store could not be initialized',
+        this.initError,
+      )
     }
     if (projectId) {
       const project = this.projectById(projectId)
@@ -2101,7 +2184,9 @@ export class ProjectStore {
     const existing = this.allInFlight.get(key)
     if (existing) return existing
     const request = (async () => {
-      await mapLimit(this.data.projects, 3, project => withOperationProject(project.id, () => this.inspect(project, force)))
+      await mapLimit(this.data.projects, 3, project =>
+        withOperationProject(project.id, () => this.inspect(project, force)),
+      )
       return this.buildSnapshot()
     })().finally(() => {
       if (this.allInFlight.get(key) === request) this.allInFlight.delete(key)
