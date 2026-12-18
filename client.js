@@ -30,9 +30,9 @@ window.__ModuleLoader__.load({
     // 运行时词典：面板内的所有文案都从这里取，侧栏 label 也走 locale。
     // -----------------------------------------------------------------------
     const en = {
-      'panel.label': 'Local Dev Server',
+      'panel.label': 'local-server-panel',
       'panel.close': 'Close',
-      'page.title': 'Local Dev Server',
+      'page.title': 'local-server-panel',
       'page.subtitle': 'Local deployment versions and running ports, all in one place.',
 
       'stats.deployments': 'Deployments',
@@ -284,9 +284,9 @@ window.__ModuleLoader__.load({
     }
 
     const zh = {
-      'panel.label': 'Local Dev Server',
+      'panel.label': 'local-server-panel',
       'panel.close': '关闭',
-      'page.title': 'Local Dev Server',
+      'page.title': 'local-server-panel',
       'page.subtitle': '本地部署版本与运行端口，集中管理你的开发环境。',
 
       'stats.deployments': '本地部署',

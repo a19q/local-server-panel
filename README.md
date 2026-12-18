@@ -1,83 +1,40 @@
-# Local Dev Server · 本地开发服务器
+# local-server-panel
 
-DSH 主面板插件，把「本地部署版本跟踪」和「本机端口发现」合并成一个页面：左边看项目部署在什么版本、落后基线多少提交、部署服务是否在跑；右边看本机正在监听哪些端口、哪些能打开、哪个进程占着它。
+## 简介
 
-侧栏入口 id 为 `local-dev-server`（order `-10`），有项目可更新时图标右上角显示提示点。
+DSH 主面板插件，把本地部署版本跟踪与本机端口发现合并到一个页面：左侧查看已登记 GitHub 项目的部署版本、基线差距与 Compose 服务，右侧查看本机监听端口与 Web 服务。
 
-## 功能
+## 能做什么
 
-### 左栏：本地部署
+- **部署跟踪**：读取项目本地 git 版本、提交、分支与 Docker Compose 服务，查询 GitHub 最新 release/tag，计算部署提交相对基线分支的落后提交数。
+- **更新入口**：点击「更新」在 DSH 中新建对话并填入更新提示词，插件本身不执行 git 或 Docker 命令。
+- **端口发现**：按服务或进程分组列出本机 TCP 监听端口，显示 HTTP 状态、访问地址、进程、PID 与命令行，支持过滤、仅 Web 服务、打开、复制地址和两步确认停止进程。
+- **凭证管理**：在 DSH「设置 → local-server-panel」添加、编辑、测试和删除各 GitHub 主机的凭证；凭证卡与设置页常显绿色的 `Unauthenticated rate limit 剩余/上限`，各凭证点击「测试」显示 `令牌有效 · Rate Limit 剩余/上限`。
+- **操作日志**：项目卡内可展开最近调用记录，完整显示 git 命令或 GitHub API curl 请求；令牌值用凭证名称或环境变量名替代。
 
-- 项目卡折叠态显示头像首字母、项目名、状态徽标（可更新 / 已是最新发布 / 待检测 / 未配置本地目录 / 不属于任何版本）、该项目独立的「更新于 HH:MM:SS」时间、GitHub 地址、本地路径，以及「更新」按钮和展开箭头。
-- 首张卡默认展开，其余折叠；展开状态保存在 localStorage。每张展开的卡分为四个带：
-  - **版本**：当前版本与最新版本；可更新时在版本旁标注目标版本，最新版本可跳转 GitHub 发布页。
-  - **提交**：部署提交短 SHA、标签与「落后基线 N 个提交」等关系；基线分支下拉框来自 `GET /projects/branches`，输入关键字可模糊筛选分支，选中即保存。
-  - **详情**：部署服务（Compose 全部非 init 服务，含主服务与依赖）的状态 chip。点击部署服务 chip 会在右栏切到「按服务」分组、展开命中的分组并高亮滚动到对应端口（按发布端口号或 Docker 容器名匹配），再次点击取消定位。
-  - **页脚**：该项目最近一次检查的调用次数与最近一条操作（可展开操作日志）、「检查更新」、右侧「移除项目」（二次确认，不会删除文件或停止服务）。三者始终保持在同一行不换行；展开的调用日志会完整换行显示 git 命令或 API 的完整 curl 请求（含请求头），不省略；已保存令牌在 `Authorization` 头中用凭证名称代替真实令牌值，环境变量令牌显示为 `$GITHUB_TOKEN` / `$GH_TOKEN`，匿名请求不带 `Authorization` 头。
-- 「更新」会新建对话并填入更新提示词，插件本身不执行 git 或 Docker 命令。
-- 顶部「凭证」卡显示已保存的凭证数量。点击后直达 DSH「设置 → Local Dev Server」页面，可添加、编辑、测试和删除各 GitHub 主机的凭证；凭证名称必填，令牌输入框可切换显示或隐藏；编辑已有凭证时可修改名称，令牌留空使用原令牌，输入新令牌则替换。令牌只写入本机私有文件，保存后不再返回页面，也不会出现在项目数据和更新提示词里。
-- 凭证卡与设置区常显 `Unauthenticated rate limit 剩余/上限`（绿色文字），使用匿名查询，不受已保存令牌或环境令牌影响；各凭证点击「测试」后在凭证行内显示「令牌有效 · Rate Limit 剩余/上限」，与凭证名称/主机同一行。页面可见时每分钟通过 `/rate_limit` 查询一次，不消耗常规请求额度。查询失败时只显示上限（通常为每小时 60 次）。未配置令牌时，公开仓库仍可匿名检查更新。
+## 快速开始
 
-### 右栏：本机端口
+- 作为 DSH 插件加载（`package.json` 的 `dsh.bundle.patch` 指向 `cordis.patch.yml`），启用后侧栏出现 `local-server-panel` 入口，有项目可更新时图标显示提示点。
+- 数据保存在 `~/.dsh/local-server-panel/`：项目为 `projects.json`，凭证为 `credentials.json`（目录 `0700`、文件 `0600`，令牌明文保存，仅依赖文件权限保护）。可用 `DSH_LOCAL_SERVER_PANEL_DATA_FILE` / `DSH_LOCAL_SERVER_PANEL_CREDENTIALS_FILE` 覆盖路径；首次启动会尝试迁移旧 `deployment-manager` 数据。
+- GitHub 令牌优先级：已保存凭证 → Host 环境变量 `GITHUB_TOKEN`（优先）或 `GH_TOKEN`（仅 github.com）→ 匿名访问。公开仓库无令牌也可匿名检查更新（60 次/小时），私有仓库需要令牌。
+- 开发：`npm test` 运行 Node 内置测试。修改 Host 侧文件后需完全重启 DSH 使插件生效，仅修改 `client.js` 刷新页面即可。
 
-- 每 5 秒扫描一次 TCP 监听端口；只在面板被选中、页面可见且未暂停时轮询，切到其他面板或页面进入后台会自动停止，`visibilitychange` 恢复时补一次。
-- 工具条提供两种分组方式：
-  - **按服务**：页面标题首段 → Docker 容器名 → 进程工作目录的项目名；都识别不出时进入「未识别服务」。
-  - **按进程**：按占用端口的进程名归组。
-- 过滤框匹配端口、进程、命令行、用户、工作目录、URL、页面标题和容器名；「仅 Web 服务」默认开启且不持久化。
-- 端口分组默认折叠，点击组头展开；搜索时自动展开命中结果。端口列表在面板内独立滚动。
-- 端口行含端口号、服务名、HTTP 状态徽标、仅本机/局域网可访问、全部真实可访问 URL、进程名、PID、运行时长、Server、监听端点（`host:port`）、命令行，以及「打开」「复制」「停止」。通配监听（`0.0.0.0` / `::` / `*`）会展开为本机环回地址和非 internal 网卡地址；`::` 按双栈处理，同时展开 IPv4 与 IPv6。包含环回地址时首选 URL 使用 `localhost` 入口，同时列出全部真实地址 URL，IPv6 地址以方括号形式显示；具体绑定地址保持原样。
-- **停止需要两步确认**：第一次点击变成「确认停止」，3 秒内再次点击才发送请求；超时自动取消，`Esc` 也可取消。若 SIGTERM 未生效，会提供「强制结束」（SIGKILL）。`self === true` 的 DSH 自身进程不渲染停止按钮。停止后立即强制重扫端口。
-- 页脚只显示「当前筛选 N / M 个监听端口」。
+## 使用
 
-### 顶部
+- **主面板**：固定高度双栏布局，左右各自滚动，窄屏降级为单列。顶部四张统计卡显示本地部署数、凭证数、Web 服务/端口数和端口自动刷新状态；点击凭证卡打开凭证设置页。
+- **项目卡**：首张默认展开，折叠状态保存在 localStorage。展开后包含版本、提交、部署服务、调用日志与「检查更新」「移除项目」；「移除项目」只删除登记记录。
+- **凭证**：名称必填；编辑时可改名称，令牌留空保留原令牌，输入新令牌则替换；令牌输入框可切换显示/隐藏，保存或删除后不再显示令牌。
+- **端口**：每 5 秒轮询一次，仅在面板激活、页面可见且未暂停时执行；「停止」需在 3 秒内再次确认，SIGTERM 未生效时可强制结束；DSH 自身进程不提供停止按钮。
+- **接口**：所有路由挂在 `/api/local-server-panel` 下：
+  - `GET /projects`、`GET /projects/branches`、`POST /projects`、`POST /projects/baseline`、`POST /remove`、`POST /refresh`
+  - `GET /credentials`、`GET /credentials/anonymous-rate-limit`、`POST /credentials`、`POST /credentials/remove`、`POST /credentials/test`
+  - `GET /ports?refresh=1`、`POST /ports/refresh`、`POST /ports/stop`
+  - 项目与凭证接口直接返回快照对象；端口接口返回 `{ ok: true, data: { generatedAt, tool, services, totals } }`。
 
-页面顶部显示面包屑「工作空间 / Local Dev Server」、标题与副标题。四张统计卡分别显示：本地部署（跟踪项目数）、凭证数量（点击打开凭证管理）、Web 服务/监听端口数，以及可点击暂停/恢复的端口自动刷新状态（扫描间隔、当前状态与端口上次更新时间）。每个部署项目的上次更新时间独立显示在对应项目卡标题处。加载或操作失败时，对应区域的提示提供重试入口，重试会并行强制拉取项目快照、端口扫描与凭证状态，任一侧失败都不影响另一侧，错误通过 Toast 与对应区域的提示呈现。
+## 兼容与限制
 
-页面为固定高度双栏布局：整页不滚动，左栏项目列表与右栏端口列表各自在容器内滚动，窗口变窄时降级为单列并由内容区滚动。
-
-## 权限说明
-
-- 读取已登记项目的本地 git 状态（版本、提交、分支）和 Docker Compose 信息（服务、发布端口、依赖）。
-- 按需访问 `api.github.com` 或项目所属的 GitHub Enterprise 主机，查询发布、标签、分支和提交关系。每个令牌只发往保存时指定的主机；未配置令牌时公开仓库通过匿名访问检查更新，github.com 也会使用 Host 环境中的 `GITHUB_TOKEN` / `GH_TOKEN` 作为兜底。
-- 使用本机命令（`lsof` 或 `ss`、`ps`、可选的 `docker ps`）枚举监听端口，并按实际监听地址（通配监听取对应协议的环回地址，如 `127.0.0.1` / `::1`）做短超时 HTTP/HTTPS 探测。
-- 在界面上完成两次确认后，向占用端口且 PID 与端口匹配的本机进程发送 SIGTERM；必要时发送 SIGKILL。DSH 自身进程一律拒绝。
-- 不上传文件、对话或密钥；除上述 GitHub API 与本机探测外，不向外部发送数据。
-
-## 数据文件
-
-- 项目：`~/.dsh/local-server-panel/projects.json`
-- 凭证：`~/.dsh/local-server-panel/credentials.json`（目录 `0700`，文件 `0600`，令牌明文保存，权限是唯一保护）
-- 可用 `DSH_LOCAL_SERVER_PANEL_DATA_FILE` / `DSH_LOCAL_SERVER_PANEL_CREDENTIALS_FILE` 覆盖路径。
-- 首次启动会尝试从旧 `deployment-manager` 目录迁移项目与凭证；迁移失败只记录日志，不阻塞启动。
-
-## 接口
-
-所有路由挂在 `/api/local-server-panel` 下：
-
-- `GET /projects`、`GET /projects/branches`、`POST /projects`、`POST /projects/baseline`、`POST /remove`、`POST /refresh`
-- `GET /credentials`、`GET /credentials/anonymous-rate-limit`、`POST /credentials`、`POST /credentials/remove`、`POST /credentials/test`
-- `GET /ports?refresh=1`、`POST /ports/refresh`、`POST /ports/stop`
-
-端口接口返回 `{ ok: true, data: { generatedAt, tool, services, totals } }`；项目与凭证接口直接返回快照对象。
-
-## 限制
-
-- Docker Desktop 的代理进程（`com.docker.backend`、`docker-proxy` 等）可能没有可用的 `cwd`，服务识别可能落入「未识别服务」；停止端口通常只停掉宿主转发进程，容器本身仍在运行。
-- 只覆盖 TCP；UDP 监听不显示。端口归属以扫描时刻为准，进程刚重启时可能短暂显示旧 PID。
-- 停止等同 `kill`：没有服务管理器托管时进程不会自动拉起；容器端口需要 `docker stop` 才会真正下线。
-- 探测会向本机端口发一次 `GET /`，个别服务可能在访问日志留下记录。
-- 移除项目只删除登记记录，不删除文件、不停止服务、不清理 Docker 卷。
-
-## 文件
-
-| 文件 | 作用 |
-| --- | --- |
-| `index.js` | Host 侧：路由、项目与凭证 API |
-| `core.js` | 项目快照、GitHub 检查与本地检查 |
-| `ports.js` | 端口扫描、HTTP 探测、停止进程 |
-| `credentials.js` | 按主机的令牌存储 |
-| `operations.js` | 操作日志 |
-| `client.js` | Client 侧：侧栏图标与主面板（单文件、零依赖、`React.createElement`） |
-| `locale/*.json` | 插件管理器标题与说明 |
-| `icon.svg` | 插件图标 |
+- 只支持 TCP，不显示 UDP；端口归属以扫描时刻为准，进程刚重启时可能短暂显示旧 PID。
+- Docker Desktop 的代理进程可能缺少 `cwd` 而落入「未识别服务」；停止端口通常只停掉宿主转发进程，容器仍在运行，需要 `docker stop` 才会真正下线。
+- 停止等同 `kill`，没有服务管理器托管时进程不会自动拉起；移除项目不删除文件、不停止服务、不清理 Docker 卷。
+- 端口探测会向本机端口发送 `GET /`，可能出现在服务访问日志中，且不校验 TLS 证书。
+- 接口只接受本机 loopback 请求；不上传文件、对话或密钥。运行依赖本机 `lsof` / `ss`、`ps` 与可选的 `docker` 命令。

@@ -1,6 +1,6 @@
 {
   "meta": {
-    "title": "本地开发服务器",
-    "description": "把部署管理与本地端口合并为一个主面板：左侧跟踪本机 GitHub 部署项目的版本、部署提交、基线分支与 Docker Compose 依赖服务，可检查更新、切换基线、移除项目并管理按主机保存的 GitHub 令牌；右侧实时列出本机 TCP 监听端口，按项目、服务或进程分组，标出 HTTP 状态与访问范围，可直接打开、复制地址，或在两步确认后停止进程。权限口径：读取已登记项目的本地 git 状态与 Compose 信息；按需访问 api.github.com 或对应 GitHub Enterprise 主机以查询发布与分支；探测 127.0.0.1 上的本机端口；在二次确认后向本机进程发送 SIGTERM 或 SIGKILL。不上传文件、对话或密钥；GitHub 令牌只保存在本机私有文件中，且只发往保存时指定的主机。"
+    "title": "local-server-panel",
+    "description": "追踪本地部署的 GitHub 项目版本、Compose 服务与可用更新，同时列出本机监听端口和 Web 服务，并支持管理 GitHub 凭证与停止端口。"
   }
 }

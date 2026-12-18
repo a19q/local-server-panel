@@ -1,4 +1,4 @@
-# Local Dev Server 架构文档
+# local-server-panel 架构文档
 
 ## 1. 项目结构（Project Structure）
 
@@ -75,7 +75,7 @@ local-server-Panel/
 #### 主面板（Panel）
 
 - 名称：`Panel`（`client.js`）
-- 职责：固定高度双栏布局。左栏项目卡展示版本、部署提交、落后基线的提交数与部署服务（Compose 全部非 init 服务，含主服务与依赖；chip 可点击定位右栏对应端口），并在项目标题处展示该项目独立的更新时间，提供检查更新、可模糊筛选的基线分支选择、移除项目与更新入口；右栏展示本机端口，支持按服务/进程分组、过滤、仅 Web 服务、打开/复制/两步确认停止；顶栏提供四张统计卡（本地部署、凭证、Web 服务、端口自动刷新），其中端口自动刷新卡展示端口上次更新时间，凭证卡常显 GitHub 匿名 API 剩余额度，点击时打开 DSH 应用设置中的 Local Dev Server 页面；添加项目仍使用面板表单。凭证管理组件 `CredentialSettings` 注册在应用设置插槽 `settings.section`，与面板共用匿名额度查询 `GET /credentials/anonymous-rate-limit`；各凭证的令牌额度在测试凭证时通过 `POST /credentials/test` 返回并显示在对应凭证行。
+- 职责：固定高度双栏布局。左栏项目卡展示版本、部署提交、落后基线的提交数与部署服务（Compose 全部非 init 服务，含主服务与依赖；chip 可点击定位右栏对应端口），并在项目标题处展示该项目独立的更新时间，提供检查更新、可模糊筛选的基线分支选择、移除项目与更新入口；右栏展示本机端口，支持按服务/进程分组、过滤、仅 Web 服务、打开/复制/两步确认停止；顶栏提供四张统计卡（本地部署、凭证、Web 服务、端口自动刷新），其中端口自动刷新卡展示端口上次更新时间，凭证卡常显 GitHub 匿名 API 剩余额度，点击时打开 DSH 应用设置中的 local-server-panel 页面；添加项目仍使用面板表单。凭证管理组件 `CredentialSettings` 注册在应用设置插槽 `settings.section`，与面板共用匿名额度查询 `GET /credentials/anonymous-rate-limit`；各凭证的令牌额度在测试凭证时通过 `POST /credentials/test` 返回并显示在对应凭证行。
 - 技术栈：React hooks、单文件 CSS（以 `<style>` 节点注入）、`fetch`、`AbortController`、localStorage。
 - 部署位置：DSH Web 客户端，注册到 `main` 槽位，key 为 `local-dev-server`。
 - 主要调用方或被调用方：调用 `/api/local-server-panel` 下的项目、凭证与端口接口；使用 DSH 的 `uiWorkspace.pickDirectory()` 选目录、`workspaces.create()` 与 `uiWorkspace.startSession()` 打开更新对话。
@@ -200,7 +200,7 @@ local-server-Panel/
 
 ## 10. 项目标识（Project Identification）
 
-- 项目名称：Local Dev Server（包名 `@local/local-server-panel`，侧栏入口 id `local-dev-server`）
+- 项目名称：local-server-panel（包名 `@local/local-server-panel`，侧栏入口 id `local-dev-server`）
 - 仓库地址：[待确认：工作区不是 Git 仓库，未见远程地址]
 - 主要联系人/团队：[待确认：仓库内无 CODEOWNERS 或维护者信息]
 - 最后更新日期：2026-12-14

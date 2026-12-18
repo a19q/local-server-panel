@@ -1,6 +1,6 @@
 {
   "meta": {
-    "title": "Local Dev Server",
-    "description": "Merges deployment tracking and local port discovery into one main panel. The left column follows the GitHub projects deployed on this machine: versions, deployed commits, baseline branches and Docker Compose dependencies, with actions to check for updates, change the baseline, remove a project and manage GitHub credentials per host. The right column lists TCP ports listening on this machine in real time, grouped by project, service or process, with HTTP status and listen scope, and lets you open, copy or stop each service after a two-step confirmation. Permissions: reads git and Compose state from registered local projects, contacts api.github.com or the matching GitHub Enterprise host to query releases and branches, probes localhost ports on 127.0.0.1, and sends SIGTERM or SIGKILL to local processes after confirmation. It does not upload files, conversations or secrets; GitHub tokens stay in a private file on this machine and are only sent to the host they were saved for."
+    "title": "local-server-panel",
+    "description": "Tracks local GitHub deployments, Compose services and available updates, lists local listening ports and web services, and manages GitHub credentials and port processes."
   }
 }
