@@ -1232,6 +1232,8 @@ async function githubJson(url, token = null, credential = null) {
     ? {
         host: typeof credential.host === 'string' ? credential.host : null,
         source: typeof credential.source === 'string' ? credential.source : 'anonymous',
+        ...(typeof credential.name === 'string' && credential.name ? { name: credential.name } : {}),
+        ...(typeof credential.variable === 'string' && credential.variable ? { variable: credential.variable } : {}),
       }
     : null
   let response
@@ -1900,10 +1902,10 @@ export class ProjectStore {
     if (!repo) return { token: null, credential: null }
     const resolved = this.credentials ? this.credentials.resolveToken(repo.host) : null
     if (resolved) {
-      return {
-        token: resolved.token,
-        credential: { host: repo.host, source: resolved.source },
-      }
+      const credential = { host: repo.host, source: resolved.source }
+      if (resolved.source === 'credential') credential.name = resolved.name ?? ''
+      if (resolved.source === 'environment' && resolved.variable) credential.variable = resolved.variable
+      return { token: resolved.token, credential }
     }
     return {
       token: null,

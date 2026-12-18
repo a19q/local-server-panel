@@ -14,6 +14,10 @@ window.__ModuleLoader__.load({
     const PORTS_TIMEOUT_MS = 30 * 1000
     const CONFIRM_MS = 3000
     const TOAST_MS = 3200
+    const CREDENTIAL_NAME_MAX_LENGTH = 100
+    const GITHUB_REQUEST_TIMEOUT_SECONDS = 15
+    const TOKEN_MIN_LENGTH = 8
+    const TOKEN_MAX_LENGTH = 1024
     const STORE_MODE = 'local-server-panel:mode'
     const STORE_EXPANDED = 'local-server-panel:expanded'
     const UNKNOWN_SERVICE = '\u0000unidentified'
@@ -34,9 +38,9 @@ window.__ModuleLoader__.load({
       'stats.deployments': 'Deployments',
       'stats.deployments.hint': '{count} projects tracked',
       'stats.credentials': 'Credentials',
-      'stats.credentials.hint': 'Click to view, edit or add',
-      'stats.credentials.anonymous': 'Public repos check anonymously · click to add',
-      'stats.credentials.env': 'github.com uses an env token · click to manage',
+      'stats.credentials.anonymous': 'Unauthenticated rate limit {remaining}/{limit}',
+      'stats.credentials.anonymousLimit': 'GitHub anonymous limit: 60/hour',
+      'cred.settingsUnavailable': 'Unable to open DSH settings.',
       'stats.web': 'Web services',
       'stats.web.hint': '{web}/{ports} listening ports',
       'stats.autorefresh': 'Port auto-refresh',
@@ -135,26 +139,27 @@ window.__ModuleLoader__.load({
       'form.duplicate': 'This project is already added.',
 
       'cred.title': 'GitHub credentials',
-      'cred.hint': 'Tokens stay in a private file on this machine. Each token is only sent to the host it was saved for, is never returned to this page after saving, and never appears in project data or update prompts.',
-      'cred.empty': 'No credentials yet. Public repositories can still be checked anonymously (60 requests per hour on github.com); private repositories need a token.',
+      'cred.hint': 'Tokens stay in a private file on this machine. Each token is only sent to the host it was saved for, is never returned to this page after saving, and never appears in project data or update prompts. API requests prefer a saved token.',
+      'cred.empty': 'No credentials saved.',
+      'cred.name': 'Name',
+      'cred.namePlaceholder': 'e.g. Work account',
       'cred.host': 'Host',
       'cred.hostPlaceholder': 'github.com or https://ghe.example.com',
       'cred.token': 'Token',
       'cred.tokenPlaceholder': 'Paste a token',
-      'cred.tokenEditPlaceholder': 'Enter a new token to replace',
-      'cred.tokenHint': 'The token is not shown again after saving.',
+      'cred.tokenEditPlaceholder': 'Leave blank to keep the current token; enter a new one to replace',
+      'cred.showToken': 'Show token',
+      'cred.hideToken': 'Hide token',
       'cred.edit': 'Edit',
-      'cred.editing': 'Editing {host}. Enter a new token to replace it.',
       'cred.cancelEdit': 'Cancel edit',
-      'cred.save': 'Save credential',
+      'cred.save': 'Add credential',
       'cred.update': 'Update credential',
       'cred.saving': 'Saving…',
       'cred.saved': 'Credential saved. Cached checks will refresh.',
       'cred.removed': 'Credential removed.',
-      'cred.updated': 'Updated {time}',
       'cred.test': 'Test',
       'cred.testing': 'Testing…',
-      'cred.testOk': 'Token works · {remaining}/{limit} requests left',
+      'cred.testOk': 'Token works · Rate Limit {remaining}/{limit}',
       'cred.testNoLimit': 'Token works.',
       'cred.remove': 'Remove',
       'cred.removeConfirm': 'Remove the credential for {host}?',
@@ -164,10 +169,6 @@ window.__ModuleLoader__.load({
       'cred.env': 'github.com has no credential; requests use GITHUB_TOKEN / GH_TOKEN from the Host environment.',
       'cred.envNone': 'Without a credential, public repositories can be checked anonymously (60 requests per hour on github.com); private repositories need a token.',
       'cred.limit': 'You can store up to {count} hosts.',
-
-      'oplog.credentialStored': 'Credential: {host}',
-      'oplog.credentialEnvironment': 'Env token: GITHUB_TOKEN / GH_TOKEN',
-      'oplog.credentialAnonymous': 'Anonymous access',
 
       'error.generic': 'Something went wrong. Try again.',
       'error.network': 'Network request failed.',
@@ -179,6 +180,8 @@ window.__ModuleLoader__.load({
       'error.githubRedirect': 'GitHub returned a redirect; it was refused to keep the token from leaving the host.',
       'error.github': 'GitHub check failed.',
       'error.invalidHost': 'Enter a valid HTTPS host name without a path or embedded credentials.',
+      'error.invalidName': 'Enter a valid name (up to 100 characters).',
+      'error.nameRequired': 'Enter a name.',
       'error.invalidToken': 'Enter a valid token (8–1024 characters, no spaces).',
       'error.invalidBranch': 'Enter a valid branch name.',
       'error.unknownCredential': 'No credential is stored for this host.',
@@ -289,9 +292,9 @@ window.__ModuleLoader__.load({
       'stats.deployments': '本地部署',
       'stats.deployments.hint': '{count} 个项目正在跟踪',
       'stats.credentials': '凭证',
-      'stats.credentials.hint': '点击查看、编辑、添加',
-      'stats.credentials.anonymous': '公开仓库可匿名检测 · 点击添加',
-      'stats.credentials.env': 'github.com 使用环境令牌 · 点击管理',
+      'stats.credentials.anonymous': 'Unauthenticated rate limit {remaining}/{limit}',
+      'stats.credentials.anonymousLimit': 'GitHub 匿名上限 60 次/小时',
+      'cred.settingsUnavailable': '当前无法打开 DSH 设置。',
       'stats.web': 'Web 服务',
       'stats.web.hint': '{web}/{ports} 个监听端口',
       'stats.autorefresh': '端口自动刷新',
@@ -390,26 +393,27 @@ window.__ModuleLoader__.load({
       'form.duplicate': '该项目已存在。',
 
       'cred.title': 'GitHub 凭证',
-      'cred.hint': '令牌只保存在本机的私有文件中。每个令牌只会发往保存它时指定的主机，保存后不会再返回本页面，也不会写入项目数据或更新提示词。',
-      'cred.empty': '还没有凭证。公开仓库仍可通过匿名访问检查更新（github.com 每小时 60 次）；私有仓库需要配置令牌。',
+      'cred.hint': '令牌只保存在本机的私有文件中。每个令牌只会发往保存它时指定的主机，保存后不会再返回本页面，也不会写入项目数据或更新提示词。检查更新和 API 请求优先使用已保存的令牌。',
+      'cred.empty': '尚未保存凭证。',
+      'cred.name': '名称',
+      'cred.namePlaceholder': '例如：工作账号',
       'cred.host': '主机',
       'cred.hostPlaceholder': 'github.com 或 https://ghe.example.com',
       'cred.token': '令牌',
       'cred.tokenPlaceholder': '粘贴令牌',
-      'cred.tokenEditPlaceholder': '输入新令牌以替换',
-      'cred.tokenHint': '保存后不会再显示令牌。',
+      'cred.tokenEditPlaceholder': '留空使用原令牌，输入新令牌替换',
+      'cred.showToken': '显示令牌',
+      'cred.hideToken': '隐藏令牌',
       'cred.edit': '编辑',
-      'cred.editing': '正在编辑 {host}，输入新令牌后保存即可替换。',
       'cred.cancelEdit': '取消编辑',
-      'cred.save': '保存凭证',
+      'cred.save': '新增凭证',
       'cred.update': '更新凭证',
       'cred.saving': '正在保存…',
       'cred.saved': '凭证已保存，缓存的检测结果会重新拉取。',
       'cred.removed': '凭证已删除。',
-      'cred.updated': '更新于 {time}',
       'cred.test': '测试',
       'cred.testing': '测试中…',
-      'cred.testOk': '令牌有效 · 剩余 {remaining}/{limit} 次请求',
+      'cred.testOk': '令牌有效 · Rate Limit {remaining}/{limit}',
       'cred.testNoLimit': '令牌有效。',
       'cred.remove': '删除',
       'cred.removeConfirm': '删除 {host} 的凭证？',
@@ -419,10 +423,6 @@ window.__ModuleLoader__.load({
       'cred.env': 'github.com 未配置凭证，请求会使用 Host 环境中的 GITHUB_TOKEN / GH_TOKEN。',
       'cred.envNone': '未配置凭证时，公开仓库可通过匿名访问检查更新（github.com 每小时 60 次）；私有仓库需要配置令牌。',
       'cred.limit': '最多可以保存 {count} 个主机的凭证。',
-
-      'oplog.credentialStored': '凭证：{host}',
-      'oplog.credentialEnvironment': '环境变量令牌：GITHUB_TOKEN / GH_TOKEN',
-      'oplog.credentialAnonymous': '匿名访问',
 
       'error.generic': '操作失败，请重试。',
       'error.network': '网络请求失败。',
@@ -434,6 +434,8 @@ window.__ModuleLoader__.load({
       'error.githubRedirect': 'GitHub 返回了重定向，为避免令牌离开该主机，请求已拒绝跟随。',
       'error.github': 'GitHub 检测失败。',
       'error.invalidHost': '请输入有效的 HTTPS 主机名，不要带路径或内嵌凭据。',
+      'error.invalidName': '请输入有效的名称（最多 100 个字符）。',
+      'error.nameRequired': '请填写名称。',
       'error.invalidToken': '请输入有效的令牌（8–1024 个字符，不含空格）。',
       'error.invalidBranch': '请输入有效的分支名。',
       'error.unknownCredential': '该主机没有保存凭证。',
@@ -638,6 +640,7 @@ window.__ModuleLoader__.load({
       if (code === 'store_unavailable') return t('error.store')
       if (code === 'docker_missing') return t('error.docker')
       if (code === 'invalid_host') return t('error.invalidHost')
+      if (code === 'invalid_name') return t('error.invalidName')
       if (code === 'invalid_token') return t('error.invalidToken')
       if (code === 'invalid_branch') return t('error.invalidBranch')
       if (code === 'unknown_credential') return t('error.unknownCredential')
@@ -822,14 +825,38 @@ window.__ModuleLoader__.load({
       return !(Number.isFinite(entry.status) && entry.status < 400)
     }
 
-    function operationCredentialText(entry, t) {
-      const credential = entry?.kind === 'github' ? entry.credential : null
-      if (!credential) return ''
-      if (credential.source === 'credential') {
-        return fmt(t('oplog.credentialStored'), { host: credential.host || '' })
+    function shellQuote(value) {
+      return `'${String(value ?? '').replace(/'/g, `'\\''`)}'`
+    }
+
+    function operationDetail(entry) {
+      if (!entry) return ''
+      if (entry.kind !== 'github') return operationText(entry)
+      const method = entry.method ?? 'GET'
+      const headers = [
+        'Accept: application/vnd.github+json',
+        'User-Agent: DSH-Deployment-Manager/1.0',
+        'X-GitHub-Api-Version: 2022-11-28',
+      ]
+      const credential = entry.credential
+      let authHeader = null
+      if (credential?.source === 'credential') {
+        const name = typeof credential.name === 'string' && credential.name.trim()
+          ? credential.name.trim()
+          : (credential.host || 'credential')
+        authHeader = `  -H ${shellQuote(`Authorization: Bearer ${name}`)}`
+      } else if (credential?.source === 'environment') {
+        const variable = credential.variable || 'GITHUB_TOKEN'
+        authHeader = `  -H "Authorization: Bearer $${variable}"`
       }
-      if (credential.source === 'environment') return t('oplog.credentialEnvironment')
-      return t('oplog.credentialAnonymous')
+      const headerLines = headers.map(header => `  -H ${shellQuote(header)}`)
+      if (authHeader) headerLines.push(authHeader)
+      const lines = [
+        `curl -X ${method} ${shellQuote(entry.url ?? '')} \\`,
+        `  --max-time ${GITHUB_REQUEST_TIMEOUT_SECONDS} \\`,
+        ...headerLines.map((line, index) => (index === headerLines.length - 1 ? line : `${line} \\`)),
+      ]
+      return lines.join('\n')
     }
 
     function versionText(value, t) {
@@ -1296,6 +1323,50 @@ window.__ModuleLoader__.load({
       }))
     }
 
+    function EyeIcon() {
+      return h('svg', {
+        className: 'lsp-inline-icon',
+        width: 14,
+        height: 14,
+        viewBox: '0 0 16 16',
+        fill: 'none',
+        'aria-hidden': 'true',
+        focusable: 'false',
+      },
+        h('path', {
+          d: 'M1.5 8s2.2-4 6.5-4 6.5 4 6.5 4-2.2 4-6.5 4S1.5 8 1.5 8Z',
+          stroke: 'currentColor',
+          strokeWidth: 1.4,
+          strokeLinejoin: 'round',
+        }),
+        h('circle', { cx: 8, cy: 8, r: 1.8, stroke: 'currentColor', strokeWidth: 1.4 }))
+    }
+
+    function EyeOffIcon() {
+      return h('svg', {
+        className: 'lsp-inline-icon',
+        width: 14,
+        height: 14,
+        viewBox: '0 0 16 16',
+        fill: 'none',
+        'aria-hidden': 'true',
+        focusable: 'false',
+      },
+        h('path', {
+          d: 'M2 2l12 12M6.6 4.3A6.5 6.5 0 0 1 8 4c4.3 0 6.5 4 6.5 4a11 11 0 0 1-2.1 2.5M9.4 11.7A6.5 6.5 0 0 1 8 12c-4.3 0-6.5-4-6.5-4a11 11 0 0 1 2.1-2.5',
+          stroke: 'currentColor',
+          strokeWidth: 1.4,
+          strokeLinecap: 'round',
+          strokeLinejoin: 'round',
+        }),
+        h('path', {
+          d: 'M6.7 6.7a1.8 1.8 0 0 0 2.6 2.6',
+          stroke: 'currentColor',
+          strokeWidth: 1.4,
+          strokeLinecap: 'round',
+        }))
+    }
+
     function StateDot(props) {
       const tone = props.failed
         ? 'error'
@@ -1348,9 +1419,8 @@ window.__ModuleLoader__.load({
       if (typeof props.onClick === 'function') {
         return h('button', {
           type: 'button',
-          ref: props.buttonRef,
           className: 'lsp-stat lsp-stat--button',
-          'aria-pressed': props.pressed ? 'true' : 'false',
+          'aria-pressed': props.pressed,
           title: props.title || undefined,
           onClick: props.onClick,
         }, content)
@@ -1453,6 +1523,368 @@ window.__ModuleLoader__.load({
       }
     }
 
+    // 匿名额度按出口 IP 共享，始终使用匿名查询，与已保存令牌或环境令牌无关。
+    function AnonymousQuota({ t, active = true }) {
+      const [quota, setQuota] = useState(null)
+      useEffect(() => {
+        if (!active) return undefined
+        let disposed = false
+        let pending = false
+        const refresh = async () => {
+          if (document.hidden || pending) return
+          pending = true
+          const result = await requestData('credentials/anonymous-rate-limit').catch(() => null)
+          pending = false
+          if (!disposed && result) setQuota(result)
+        }
+        void refresh()
+        const timer = window.setInterval(refresh, 60_000)
+        document.addEventListener('visibilitychange', refresh)
+        return () => {
+          disposed = true
+          window.clearInterval(timer)
+          document.removeEventListener('visibilitychange', refresh)
+        }
+      }, [active])
+      const hasQuota = Number.isFinite(quota?.remaining) && Number.isFinite(quota?.limit)
+      const text = hasQuota
+        ? fmt(t('stats.credentials.anonymous'), quota)
+        : t('stats.credentials.anonymousLimit')
+      return h('span', { className: 'lsp-quota' }, text)
+    }
+
+    const credentialsStore = {
+      data: null,
+      loading: false,
+      error: null,
+      listeners: new Set(),
+      set(patch) {
+        Object.assign(this, patch)
+        for (const listener of this.listeners) listener()
+      },
+      subscribe(listener) {
+        this.listeners.add(listener)
+        return () => { this.listeners.delete(listener) }
+      },
+    }
+
+    function useCredentials(t, active = true) {
+      const [, setRevision] = useState(0)
+      useEffect(() => credentialsStore.subscribe(() => setRevision(value => value + 1)), [])
+      const loadCredentials = useCallback(async () => {
+        credentialsStore.set({ loading: true, error: null })
+        try {
+          credentialsStore.set({ data: await requestData('credentials'), loading: false })
+        } catch (error) {
+          credentialsStore.set({ error: errorText(t, error), loading: false })
+        }
+      }, [t])
+      useEffect(() => {
+        if (active) void loadCredentials()
+      }, [active, loadCredentials])
+      const setCredentialsData = useCallback((data) => {
+        credentialsStore.set({ data, error: null })
+      }, [])
+      return {
+        credentialsData: credentialsStore.data,
+        setCredentialsData,
+        credentialsLoading: credentialsStore.loading,
+        credentialsError: credentialsStore.error,
+        loadCredentials,
+      }
+    }
+
+    function CredentialSettings({ client, t }) {
+      useLocaleRevision(client)
+      const { credentialsData, setCredentialsData, credentialsLoading, credentialsError } = useCredentials(t)
+      const [credentialName, setCredentialName] = useState('')
+      const [credentialHost, setCredentialHost] = useState('')
+      const [credentialToken, setCredentialToken] = useState('')
+      const [showCredentialToken, setShowCredentialToken] = useState(false)
+      const [credentialSaving, setCredentialSaving] = useState(false)
+      const [credentialFormError, setCredentialFormError] = useState(null)
+      const [credentialNotice, setCredentialNotice] = useState(null)
+      const [credentialTestingHost, setCredentialTestingHost] = useState(null)
+      const [credentialTestResults, setCredentialTestResults] = useState({})
+      const [credentialConfirmHost, setCredentialConfirmHost] = useState(null)
+      const [credentialRemovingHost, setCredentialRemovingHost] = useState(null)
+      const [editingCredentialHost, setEditingCredentialHost] = useState(null)
+
+      const resetCredentialForm = useCallback(() => {
+        setEditingCredentialHost(null)
+        setCredentialName('')
+        setCredentialHost('')
+        setCredentialToken('')
+        setShowCredentialToken(false)
+      }, [])
+
+      const submitCredential = useCallback(async (event) => {
+        event?.preventDefault?.()
+        if (credentialSaving) return
+        const editing = editingCredentialHost !== null
+        const name = credentialName.trim()
+        const host = credentialHost.trim()
+        const token = credentialToken.trim()
+        if (!name) {
+          setCredentialFormError(t('error.nameRequired'))
+          return
+        }
+        if (!host || (!editing && !token)) {
+          setCredentialFormError(t('cred.required'))
+          return
+        }
+        if (name.length > CREDENTIAL_NAME_MAX_LENGTH || /[\u0000-\u001f\u007f]/.test(name)) {
+          setCredentialFormError(t('error.invalidName'))
+          return
+        }
+        if (token && (token.length < TOKEN_MIN_LENGTH || token.length > TOKEN_MAX_LENGTH || /[\s\u0000-\u001f\u007f]/.test(token))) {
+          setCredentialFormError(t('error.invalidToken'))
+          return
+        }
+        setCredentialSaving(true)
+        setCredentialFormError(null)
+        setCredentialNotice(null)
+        try {
+          const payload = { name, host }
+          // 编辑时令牌留空表示只更新名称，服务端保留原令牌。
+          if (token) payload.token = token
+          const result = await postJson('credentials', payload)
+          // 保存成功后立刻从 React state 中移除明文令牌。
+          setCredentialToken('')
+          setShowCredentialToken(false)
+          setCredentialsData(result)
+          setCredentialNotice(t('cred.saved'))
+          resetCredentialForm()
+          store.load(true).catch(() => {})
+        } catch (error) {
+          setCredentialToken('')
+          setShowCredentialToken(false)
+          setCredentialFormError(errorText(t, error))
+        } finally {
+          setCredentialSaving(false)
+        }
+      }, [credentialHost, credentialName, credentialSaving, credentialToken, editingCredentialHost, resetCredentialForm, t])
+
+      const startEditCredential = useCallback((entry) => {
+        setEditingCredentialHost(entry.host)
+        setCredentialName(entry.name || '')
+        setCredentialHost(entry.host)
+        setCredentialToken('')
+        setShowCredentialToken(false)
+        setCredentialFormError(null)
+        setCredentialNotice(null)
+        setCredentialConfirmHost(null)
+      }, [])
+
+      const cancelEditCredential = useCallback(() => {
+        resetCredentialForm()
+        setCredentialFormError(null)
+        setCredentialNotice(null)
+      }, [resetCredentialForm])
+
+      const removeCredential = useCallback(async (host) => {
+        setCredentialRemovingHost(host)
+        setCredentialFormError(null)
+        setCredentialNotice(null)
+        try {
+          const result = await postJson('credentials/remove', { host })
+          setCredentialsData(result)
+          setCredentialConfirmHost(null)
+          setCredentialNotice(t('cred.removed'))
+          setCredentialTestResults((current) => {
+            const next = { ...current }
+            delete next[host]
+            return next
+          })
+          setCredentialToken('')
+          setShowCredentialToken(false)
+          if (editingCredentialHost === host) resetCredentialForm()
+          store.load(true).catch(() => {})
+        } catch (error) {
+          setCredentialFormError(errorText(t, error))
+        } finally {
+          setCredentialRemovingHost(null)
+        }
+      }, [editingCredentialHost, resetCredentialForm, t])
+
+      const testCredential = useCallback(async (host) => {
+        setCredentialTestingHost(host)
+        setCredentialTestResults(current => ({ ...current, [host]: null }))
+        try {
+          const result = await postJson('credentials/test', { host })
+          setCredentialTestResults(current => ({ ...current, [host]: { ok: true, ...result } }))
+        } catch (error) {
+          setCredentialTestResults(current => ({
+            ...current,
+            [host]: { ok: false, message: errorText(t, error) },
+          }))
+        } finally {
+          setCredentialTestingHost(null)
+        }
+      }, [t])
+
+      const credentialList = Array.isArray(credentialsData?.credentials) ? credentialsData.credentials : []
+      return h('section', { className: 'lsp-credentials' },
+        h('style', null, CSS),
+        h('h2', { className: 'lsp-form-title' }, t('cred.title')),
+        h('p', { className: 'lsp-hint' }, h(AnonymousQuota, { t })),
+        h('p', { className: 'lsp-hint' }, t('cred.hint')),
+        credentialsError
+          ? h('p', { className: 'lsp-form-error', role: 'alert' }, credentialsError)
+          : null,
+        credentialsLoading && credentialsData === null
+          ? h('p', { className: 'lsp-hint', role: 'status' }, t('row.fetching'))
+          : null,
+        credentialsData !== null
+          ? credentialList.length > 0
+            ? h('div', { className: 'lsp-cred-list' },
+              credentialList.map((entry) => {
+                const test = credentialTestResults[entry.host]
+                const testing = credentialTestingHost === entry.host
+                const removingCredential = credentialRemovingHost === entry.host
+                const confirming = credentialConfirmHost === entry.host
+                return h('div', { className: 'lsp-cred-row', key: entry.host },
+                  h('div', { className: 'lsp-cred-main' },
+                    h('span', { className: 'lsp-cred-name' }, entry.name || entry.host),
+                    entry.name
+                      ? h('span', { className: 'lsp-cred-host' }, entry.host)
+                      : null,
+                    test
+                      ? h('span', {
+                        className: `lsp-cred-result lsp-cred-result--${test.ok ? 'ok' : 'error'}`,
+                        role: 'status',
+                      }, test.ok
+                        ? test.rateLimit?.limit
+                          ? fmt(t('cred.testOk'), {
+                            remaining: test.rateLimit.remaining ?? '?',
+                            limit: test.rateLimit.limit,
+                          })
+                          : t('cred.testNoLimit')
+                        : test.message)
+                      : null),
+                  h('div', { className: 'lsp-cred-actions' },
+                    confirming
+                      ? h(React.Fragment, null,
+                        h('span', { className: 'lsp-cred-confirm' },
+                          fmt(t('cred.removeConfirm'), { host: entry.host })),
+                        h('button', {
+                          type: 'button',
+                          className: 'lsp-btn lsp-btn--danger lsp-btn--small',
+                          disabled: removingCredential,
+                          onClick: () => removeCredential(entry.host),
+                        }, removingCredential ? t('row.removing') : t('cred.removeYes')),
+                        h('button', {
+                          type: 'button',
+                          className: 'lsp-btn lsp-btn--ghost lsp-btn--small',
+                          onClick: () => setCredentialConfirmHost(null),
+                        }, t('cred.removeNo')))
+                      : h(React.Fragment, null,
+                        h('button', {
+                          type: 'button',
+                          className: 'lsp-btn lsp-btn--ghost lsp-btn--small',
+                          onClick: () => startEditCredential(entry),
+                        }, t('cred.edit')),
+                        h('button', {
+                          type: 'button',
+                          className: 'lsp-btn lsp-btn--ghost lsp-btn--small',
+                          disabled: testing,
+                          onClick: () => testCredential(entry.host),
+                        }, testing ? t('cred.testing') : t('cred.test')),
+                        h('button', {
+                          type: 'button',
+                          className: 'lsp-btn lsp-btn--ghost lsp-btn--small lsp-btn--danger-text',
+                          onClick: () => setCredentialConfirmHost(entry.host),
+                        }, t('cred.remove')))))
+              }))
+            : h('p', { className: 'lsp-hint' }, t('cred.empty'))
+          : null,
+        credentialNotice
+          ? h('p', { className: 'lsp-cred-notice', role: 'status' }, credentialNotice)
+          : null,
+        h('form', { className: 'lsp-cred-form', onSubmit: submitCredential },
+          h('div', { className: 'lsp-form-grid' },
+            h('label', { className: 'lsp-field lsp-field--full' },
+              h('span', null, t('cred.name')),
+              h('input', {
+                type: 'text',
+                autoComplete: 'off',
+                maxLength: CREDENTIAL_NAME_MAX_LENGTH,
+                'aria-required': 'true',
+                value: credentialName,
+                placeholder: t('cred.namePlaceholder'),
+                onChange: event => setCredentialName(event.target.value),
+              })),
+            h('label', { className: 'lsp-field' },
+              h('span', null, t('cred.host')),
+              h('input', {
+                type: 'text',
+                inputMode: 'url',
+                autoCapitalize: 'none',
+                autoCorrect: 'off',
+                spellCheck: false,
+                value: credentialHost,
+                placeholder: t('cred.hostPlaceholder'),
+                readOnly: editingCredentialHost !== null,
+                onChange: event => setCredentialHost(event.target.value),
+              })),
+            h('div', { className: 'lsp-field' },
+              h('span', null, t('cred.token')),
+              h('div', { className: 'lsp-input-wrap' },
+                h('input', {
+                  type: showCredentialToken ? 'text' : 'password',
+                  autoComplete: 'new-password',
+                  autoCapitalize: 'none',
+                  autoCorrect: 'off',
+                  spellCheck: false,
+                  maxLength: TOKEN_MAX_LENGTH,
+                  name: 'dsh-local-server-panel-token',
+                  value: credentialToken,
+                  'aria-label': t('cred.token'),
+                  placeholder: editingCredentialHost !== null
+                    ? t('cred.tokenEditPlaceholder')
+                    : t('cred.tokenPlaceholder'),
+                  onChange: event => setCredentialToken(event.target.value),
+                }),
+                h('button', {
+                  type: 'button',
+                  className: 'lsp-input-toggle',
+                  'aria-label': showCredentialToken ? t('cred.hideToken') : t('cred.showToken'),
+                  title: showCredentialToken ? t('cred.hideToken') : t('cred.showToken'),
+                  'aria-pressed': showCredentialToken ? 'true' : 'false',
+                  onClick: () => setShowCredentialToken(value => !value),
+                }, h(showCredentialToken ? EyeOffIcon : EyeIcon))))),
+          h('div', { className: 'lsp-form-actions' },
+            credentialFormError
+              ? h('p', { className: 'lsp-form-error', role: 'alert' }, credentialFormError)
+              : null,
+            h('div', { className: 'lsp-form-buttons' },
+              h('button', {
+                type: 'submit',
+                className: 'lsp-btn lsp-btn--primary',
+                disabled: credentialSaving || credentialsLoading,
+              }, credentialSaving
+                ? t('cred.saving')
+                : editingCredentialHost !== null
+                  ? t('cred.update')
+                  : t('cred.save')),
+              editingCredentialHost !== null
+                ? h('button', {
+                  type: 'button',
+                  className: 'lsp-btn lsp-btn--ghost',
+                  onClick: cancelEditCredential,
+                }, t('cred.cancelEdit'))
+                : null))),
+        credentialsData && !credentialList.some(entry => entry.host === 'github.com')
+          ? h('p', { className: 'lsp-hint' },
+            credentialsData.environmentFallback?.available
+              ? t('cred.env')
+              : t('cred.envNone'))
+          : null,
+        credentialsData && credentialsData.maxHosts && credentialList.length >= credentialsData.maxHosts
+          ? h('p', { className: 'lsp-hint' }, fmt(t('cred.limit'), { count: credentialsData.maxHosts }))
+          : null)
+    }
+
     // -----------------------------------------------------------------------
     // 主面板
     // -----------------------------------------------------------------------
@@ -1532,23 +1964,8 @@ window.__ModuleLoader__.load({
       const [submitting, setSubmitting] = useState(false)
       const [picking, setPicking] = useState(false)
 
-      const [credentialsOpen, setCredentialsOpen] = useState(false)
-      const [credentialsData, setCredentialsData] = useState(null)
-      const [credentialsLoading, setCredentialsLoading] = useState(false)
-      const [credentialsError, setCredentialsError] = useState(null)
-      const [credentialHost, setCredentialHost] = useState('')
-      const [credentialToken, setCredentialToken] = useState('')
-      const [credentialSaving, setCredentialSaving] = useState(false)
-      const [credentialFormError, setCredentialFormError] = useState(null)
-      const [credentialNotice, setCredentialNotice] = useState(null)
-      const [credentialTestingHost, setCredentialTestingHost] = useState(null)
-      const [credentialTestResults, setCredentialTestResults] = useState({})
-      const [credentialConfirmHost, setCredentialConfirmHost] = useState(null)
-      const [credentialRemovingHost, setCredentialRemovingHost] = useState(null)
-      const [editingCredentialHost, setEditingCredentialHost] = useState(null)
-      const tokenInputRef = useRef(null)
+      const { credentialsData, loadCredentials } = useCredentials(t, panelActive)
       const deployHeadRef = useRef(null)
-      const credentialsTriggerRef = useRef(null)
       const popoverRef = useRef(null)
 
       // --- Toast -----------------------------------------------------------
@@ -1686,24 +2103,6 @@ window.__ModuleLoader__.load({
         window.addEventListener('keydown', onKey, true)
         return () => window.removeEventListener('keydown', onKey, true)
       }, [confirmKey, forceKey, clearConfirm])
-
-      // --- 凭证 ------------------------------------------------------------
-      const loadCredentials = useCallback(async () => {
-        setCredentialsLoading(true)
-        setCredentialsError(null)
-        try {
-          setCredentialsData(await requestData('credentials'))
-        } catch (error) {
-          setCredentialsError(errorText(t, error))
-        } finally {
-          setCredentialsLoading(false)
-        }
-      }, [t])
-
-      // 顶部状态行需要在不打开凭证弹层时也显示凭证数量。
-      useEffect(() => {
-        void loadCredentials()
-      }, [loadCredentials])
 
       // --- 刷新（项目 + 端口并行，各自容错） -------------------------------
       const refreshAll = useCallback(async () => {
@@ -1944,59 +2343,24 @@ window.__ModuleLoader__.load({
         }
       }, [client, t])
 
-      // --- 凭证 ------------------------------------------------------------
-      const openCredentials = useCallback(() => {
-        setCredentialsOpen(true)
-        setCredentialNotice(null)
-        setCredentialFormError(null)
-        loadCredentials()
-      }, [loadCredentials])
-
-      const closeCredentials = useCallback(() => {
-        setCredentialsOpen(false)
-        setCredentialHost('')
-        setCredentialToken('')
-        setCredentialFormError(null)
-        setCredentialNotice(null)
-        setCredentialTestResults({})
-        setCredentialConfirmHost(null)
-        setEditingCredentialHost(null)
-      }, [])
-
       const toggleForm = useCallback(() => {
-        if (formOpen) {
-          closeForm()
-          return
-        }
-        if (credentialsOpen) closeCredentials()
-        openForm()
-      }, [formOpen, credentialsOpen, closeForm, closeCredentials, openForm])
-
-      const toggleCredentials = useCallback(() => {
-        if (credentialsOpen) {
-          closeCredentials()
-          return
-        }
         if (formOpen) closeForm()
-        openCredentials()
-      }, [credentialsOpen, formOpen, closeCredentials, closeForm, openCredentials])
+        else openForm()
+      }, [formOpen, closeForm, openForm])
 
       // 弹层打开时：Esc 关闭；点击弹层与标题区之外的区域关闭。
       useEffect(() => {
-        if (!formOpen && !credentialsOpen) return undefined
+        if (!formOpen) return undefined
         const onKeyDown = (event) => {
           if (event.key !== 'Escape') return
           event.preventDefault()
-          if (formOpen) closeForm()
-          else closeCredentials()
+          closeForm()
         }
         const onPointerDown = (event) => {
           const target = event.target
           if (popoverRef.current && popoverRef.current.contains(target)) return
           if (deployHeadRef.current && deployHeadRef.current.contains(target)) return
-          if (credentialsTriggerRef.current && credentialsTriggerRef.current.contains(target)) return
-          if (formOpen) closeForm()
-          else closeCredentials()
+          closeForm()
         }
         document.addEventListener('keydown', onKeyDown)
         document.addEventListener('pointerdown', onPointerDown)
@@ -2004,104 +2368,7 @@ window.__ModuleLoader__.load({
           document.removeEventListener('keydown', onKeyDown)
           document.removeEventListener('pointerdown', onPointerDown)
         }
-      }, [formOpen, credentialsOpen, closeForm, closeCredentials])
-
-      const submitCredential = useCallback(async (event) => {
-        event?.preventDefault?.()
-        if (credentialSaving) return
-        const host = credentialHost.trim()
-        const token = credentialToken.trim()
-        if (!host || !token) {
-          setCredentialFormError(t('cred.required'))
-          return
-        }
-        setCredentialSaving(true)
-        setCredentialFormError(null)
-        setCredentialNotice(null)
-        try {
-          const result = await postJson('credentials', { host, token })
-          // 保存成功后立刻从 React state 中移除明文令牌。
-          setCredentialToken('')
-          setCredentialsData(result)
-          setCredentialNotice(t('cred.saved'))
-          if (editingCredentialHost !== null) {
-            setEditingCredentialHost(null)
-            setCredentialHost('')
-          }
-          store.load(true).catch(() => {})
-        } catch (error) {
-          setCredentialToken('')
-          setCredentialFormError(errorText(t, error))
-        } finally {
-          setCredentialSaving(false)
-        }
-      }, [credentialHost, credentialSaving, credentialToken, editingCredentialHost, t])
-
-      const startEditCredential = useCallback((host) => {
-        setEditingCredentialHost(host)
-        setCredentialHost(host)
-        setCredentialToken('')
-        setCredentialFormError(null)
-        setCredentialNotice(null)
-        setCredentialConfirmHost(null)
-      }, [])
-
-      const cancelEditCredential = useCallback(() => {
-        setEditingCredentialHost(null)
-        setCredentialHost('')
-        setCredentialToken('')
-        setCredentialFormError(null)
-        setCredentialNotice(null)
-      }, [])
-
-      useEffect(() => {
-        if (editingCredentialHost !== null && tokenInputRef.current) {
-          tokenInputRef.current.focus()
-        }
-      }, [editingCredentialHost])
-
-      const removeCredential = useCallback(async (host) => {
-        setCredentialRemovingHost(host)
-        setCredentialFormError(null)
-        setCredentialNotice(null)
-        try {
-          const result = await postJson('credentials/remove', { host })
-          setCredentialsData(result)
-          setCredentialConfirmHost(null)
-          setCredentialNotice(t('cred.removed'))
-          setCredentialTestResults((current) => {
-            const next = { ...current }
-            delete next[host]
-            return next
-          })
-          if (editingCredentialHost === host) {
-            setEditingCredentialHost(null)
-            setCredentialHost('')
-            setCredentialToken('')
-          }
-          store.load(true).catch(() => {})
-        } catch (error) {
-          setCredentialFormError(errorText(t, error))
-        } finally {
-          setCredentialRemovingHost(null)
-        }
-      }, [editingCredentialHost, t])
-
-      const testCredential = useCallback(async (host) => {
-        setCredentialTestingHost(host)
-        setCredentialTestResults(current => ({ ...current, [host]: null }))
-        try {
-          const result = await postJson('credentials/test', { host })
-          setCredentialTestResults(current => ({ ...current, [host]: { ok: true, ...result } }))
-        } catch (error) {
-          setCredentialTestResults(current => ({
-            ...current,
-            [host]: { ok: false, message: errorText(t, error) },
-          }))
-        } finally {
-          setCredentialTestingHost(null)
-        }
-      }, [t])
+      }, [formOpen, closeForm])
 
       // --- 端口：复制 / 停止 ----------------------------------------------
       const copy = useCallback((item) => {
@@ -2443,18 +2710,14 @@ window.__ModuleLoader__.load({
         const operationPanel = !operationBusy && operationLogOpen && operationLog.length > 0
           ? h('div', { className: 'lsp-oplog', role: 'region', 'aria-label': t('row.operationLogHint') },
             operationLog.map((entry, index) => {
-              const text = operationText(entry)
-              const credentialText = operationCredentialText(entry, t)
+              const text = operationDetail(entry)
               return h('div', { className: 'lsp-oplog-line', key: `${entry.at ?? 0}-${index}` },
                 h('span', { className: 'lsp-oplog-time' }, clockTime(entry.at)),
                 h('span', { className: 'lsp-oplog-kind' }, entry.kind === 'git' ? 'git' : 'api'),
-                credentialText
-                  ? h('span', { className: 'lsp-oplog-cred' }, credentialText)
-                  : null,
                 h('span', {
                   className: 'lsp-oplog-text',
                   title: entry.error ? `${text}\n${entry.error}` : text,
-                }, text),
+                }, entry.error ? `${text}\n${entry.error}` : text),
                 h('span', {
                   className: `lsp-oplog-meta${operationFailed(entry) ? ' lsp-oplog-meta--error' : ''}`,
                 }, operationMeta(entry)))
@@ -2580,164 +2843,7 @@ window.__ModuleLoader__.load({
             }, submitting ? t('form.adding') : t('form.submit'))))
         : null
 
-      // --- 凭证卡 ----------------------------------------------------------
-      const credentialList = Array.isArray(credentialsData?.credentials) ? credentialsData.credentials : []
-      const credentialsCard = credentialsOpen
-        ? h('section', { className: 'lsp-credentials' },
-          h('div', { className: 'lsp-popover-head' },
-            h('div', { className: 'lsp-popover-heading' },
-              h('h2', { className: 'lsp-form-title' }, t('cred.title')),
-              h('p', { className: 'lsp-hint' }, t('cred.hint'))),
-            h('button', {
-              type: 'button',
-              className: 'lsp-popover-close',
-              'aria-label': t('panel.close'),
-              title: t('panel.close'),
-              onClick: closeCredentials,
-            }, h(CloseIcon))),
-          credentialsError
-            ? h('p', { className: 'lsp-form-error', role: 'alert' }, credentialsError)
-            : null,
-          credentialsLoading && credentialsData === null
-            ? h('p', { className: 'lsp-hint', role: 'status' }, t('row.fetching'))
-            : null,
-          credentialsData !== null
-            ? credentialList.length > 0
-              ? h('div', { className: 'lsp-cred-list' },
-                credentialList.map((entry) => {
-                  const test = credentialTestResults[entry.host]
-                  const testing = credentialTestingHost === entry.host
-                  const removingCredential = credentialRemovingHost === entry.host
-                  const confirming = credentialConfirmHost === entry.host
-                  return h('div', { className: 'lsp-cred-row', key: entry.host },
-                    h('div', { className: 'lsp-cred-main' },
-                      h('span', { className: 'lsp-cred-host' }, entry.host),
-                      h('span', { className: 'lsp-cred-meta' },
-                        fmt(t('cred.updated'), { time: relativeTime(t, entry.updatedAt) })),
-                      test
-                        ? h('span', {
-                          className: `lsp-cred-result lsp-cred-result--${test.ok ? 'ok' : 'error'}`,
-                          role: 'status',
-                        }, test.ok
-                          ? test.rateLimit?.limit
-                            ? fmt(t('cred.testOk'), {
-                              remaining: test.rateLimit.remaining ?? '?',
-                              limit: test.rateLimit.limit,
-                            })
-                            : t('cred.testNoLimit')
-                          : test.message)
-                        : null),
-                    h('div', { className: 'lsp-cred-actions' },
-                      h('button', {
-                        type: 'button',
-                        className: 'lsp-btn lsp-btn--ghost lsp-btn--small',
-                        onClick: () => startEditCredential(entry.host),
-                      }, t('cred.edit')),
-                      h('button', {
-                        type: 'button',
-                        className: 'lsp-btn lsp-btn--ghost lsp-btn--small',
-                        disabled: testing,
-                        onClick: () => testCredential(entry.host),
-                      }, testing ? t('cred.testing') : t('cred.test')),
-                      confirming
-                        ? [
-                          h('button', {
-                            type: 'button',
-                            key: 'confirm-remove-credential',
-                            className: 'lsp-btn lsp-btn--danger lsp-btn--small',
-                            disabled: removingCredential,
-                            onClick: () => removeCredential(entry.host),
-                          }, removingCredential ? t('row.removing') : t('cred.removeYes')),
-                          h('button', {
-                            type: 'button',
-                            key: 'cancel-remove-credential',
-                            className: 'lsp-btn lsp-btn--ghost lsp-btn--small',
-                            onClick: () => setCredentialConfirmHost(null),
-                          }, t('cred.removeNo')),
-                        ]
-                        : h('button', {
-                          type: 'button',
-                          className: 'lsp-btn lsp-btn--ghost lsp-btn--small lsp-btn--danger-text',
-                          onClick: () => setCredentialConfirmHost(entry.host),
-                        }, t('cred.remove'))),
-                    confirming
-                      ? h('p', { className: 'lsp-form-error lsp-cred-confirm' },
-                        fmt(t('cred.removeConfirm'), { host: entry.host }))
-                      : null)
-                }))
-              : h('p', { className: 'lsp-hint' }, t('cred.empty'))
-            : null,
-          credentialNotice
-            ? h('p', { className: 'lsp-cred-notice', role: 'status' }, credentialNotice)
-            : null,
-          credentialFormError
-            ? h('p', { className: 'lsp-form-error', role: 'alert' }, credentialFormError)
-            : null,
-          h('form', { className: 'lsp-cred-form', onSubmit: submitCredential },
-            editingCredentialHost !== null
-              ? h('div', { className: 'lsp-cred-editbar' },
-                h('p', { className: 'lsp-hint' },
-                  fmt(t('cred.editing'), { host: editingCredentialHost })),
-                h('button', {
-                  type: 'button',
-                  className: 'lsp-btn lsp-btn--ghost lsp-btn--small',
-                  onClick: cancelEditCredential,
-                }, t('cred.cancelEdit')))
-              : null,
-            h('div', { className: 'lsp-form-grid' },
-              h('label', { className: 'lsp-field' },
-                h('span', null, t('cred.host')),
-                h('input', {
-                  type: 'text',
-                  inputMode: 'url',
-                  autoCapitalize: 'none',
-                  autoCorrect: 'off',
-                  spellCheck: false,
-                  value: credentialHost,
-                  placeholder: t('cred.hostPlaceholder'),
-                  readOnly: editingCredentialHost !== null,
-                  autoFocus: editingCredentialHost === null,
-                  onChange: event => setCredentialHost(event.target.value),
-                })),
-              h('label', { className: 'lsp-field' },
-                h('span', null, t('cred.token')),
-                h('input', {
-                  type: 'password',
-                  autoComplete: 'off',
-                  autoCapitalize: 'none',
-                  autoCorrect: 'off',
-                  spellCheck: false,
-                  name: 'dsh-local-server-panel-token',
-                  ref: tokenInputRef,
-                  value: credentialToken,
-                  placeholder: editingCredentialHost !== null
-                    ? t('cred.tokenEditPlaceholder')
-                    : t('cred.tokenPlaceholder'),
-                  onChange: event => setCredentialToken(event.target.value),
-                }))),
-            h('p', { className: 'lsp-hint' }, t('cred.tokenHint')),
-            h('div', { className: 'lsp-form-actions' },
-              h('button', {
-                type: 'submit',
-                className: 'lsp-btn lsp-btn--primary',
-                disabled: credentialSaving,
-              }, credentialSaving
-                ? t('cred.saving')
-                : editingCredentialHost !== null
-                  ? t('cred.update')
-                  : t('cred.save')))),
-          credentialsData && !credentialList.some(entry => entry.host === 'github.com')
-            ? h('p', { className: 'lsp-hint' },
-              credentialsData.environmentFallback?.available
-                ? t('cred.env')
-                : t('cred.envNone'))
-            : null,
-          credentialsData && credentialsData.maxHosts && credentialList.length >= credentialsData.maxHosts
-            ? h('p', { className: 'lsp-hint' }, fmt(t('cred.limit'), { count: credentialsData.maxHosts }))
-            : null)
-        : null
-
-        const scanPorts = useCallback(async () => {
+      const scanPorts = useCallback(async () => {
         setPortsScanning(true)
         try {
           await loadPorts(true)
@@ -3063,14 +3169,18 @@ window.__ModuleLoader__.load({
           h('h1', null, t('page.title')),
           h('p', null, t('page.subtitle'))))
 
-      const credentialCount = credentialsData === null ? null : credentialList.length
-      const credentialHint = credentialCount === null
-        ? (credentialsError ? t('stats.credentials.hint') : t('row.fetching'))
-        : credentialCount === 0
-          ? (credentialsData?.environmentFallback?.available
-              ? t('stats.credentials.env')
-              : t('stats.credentials.anonymous'))
-          : t('stats.credentials.hint')
+      const credentialCount = credentialsData?.credentials.length
+      const openCredentialSettings = () => {
+        const settingsEntry = client.ctx.slots.entries('sidebar.settings')
+          .find(entry => typeof entry?.store?.create === 'function')
+        const settings = settingsEntry?.store?.create?.()
+        if (typeof settings?.actions?.openSection !== 'function') {
+          flash(t('cred.settingsUnavailable'), 'error')
+          return
+        }
+        if (formOpen) closeForm()
+        settings.actions.openSection(PANEL_ID)
+      }
       const autoHint = withUpdatedTime(autoStatus, portsLoadedAt)
       const stats = h('div', { className: 'lsp-stats' },
         h(StatCard, {
@@ -3080,12 +3190,10 @@ window.__ModuleLoader__.load({
         }),
         h(StatCard, {
           label: t('stats.credentials'),
-          value: credentialCount === null ? '—' : String(credentialCount),
-          hint: credentialHint,
-          pressed: credentialsOpen,
-          title: t('stats.credentials.hint'),
-          buttonRef: credentialsTriggerRef,
-          onClick: toggleCredentials,
+          value: credentialCount === undefined ? '—' : String(credentialCount),
+          hint: h(AnonymousQuota, { t, active: panelActive }),
+          title: t('cred.title'),
+          onClick: openCredentialSettings,
         }),
         h(StatCard, {
           label: t('stats.web'),
@@ -3102,18 +3210,6 @@ window.__ModuleLoader__.load({
           pressed: auto,
           onClick: () => setAuto(value => !value),
         }))
-      const statsRow = h('div', { className: 'lsp-stats-wrap' },
-        stats,
-        credentialsOpen
-          ? h('div', {
-            id: 'lsp-deploy-popover',
-            key: 'credentials',
-            className: 'lsp-popover lsp-popover--stats',
-            role: 'dialog',
-            'aria-label': t('cred.title'),
-            ref: popoverRef,
-          }, credentialsCard)
-          : null)
 
       const refreshError = snapshot.error && data
         ? h('div', { className: 'lsp-alert lsp-alert--error', role: 'alert' },
@@ -3302,7 +3398,7 @@ window.__ModuleLoader__.load({
           header,
           refreshError,
           actionErrorNotice,
-          statsRow,
+          stats,
           h('div', { className: 'lsp-body' }, deploymentsColumn, portsColumn)),
         branchPickerNode,
         toastNode)
@@ -3496,6 +3592,15 @@ body[data-ds-dark-theme] .lsp-ports {
   background: var(--dsw-alias-state-error-primary);
   color: var(--dsw-alias-bg-base);
 }
+.lsp-btn--danger:hover:not(:disabled) {
+  background: var(--dsw-alias-state-error-primary);
+  color: var(--dsw-alias-bg-base);
+  filter: brightness(1.06);
+}
+.lsp-btn--danger:focus-visible {
+  background: var(--dsw-alias-state-error-primary);
+  color: var(--dsw-alias-bg-base);
+}
 .lsp-btn--danger-text { color: var(--dsw-alias-state-error-primary); }
 .lsp-btn--small { height: 26px; padding: 0 9px; font-size: 11.5px; }
 .lsp-icon-btn {
@@ -3520,8 +3625,6 @@ body[data-ds-dark-theme] .lsp-ports {
 }
 .lsp-inline-icon { flex: none; }
 
-.lsp-stats-wrap { position: relative; margin-bottom: 20px; }
-.lsp-stats-wrap .lsp-stats { margin-bottom: 0; }
 .lsp-stats {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -3605,6 +3708,7 @@ body[data-ds-dark-theme] .lsp-stats {
   font-size: 11px;
   line-height: 16px;
 }
+.lsp-quota { color: var(--dsw-alias-state-success-primary); }
 
 .lsp-body {
   display: grid;
@@ -4000,8 +4104,8 @@ body[data-ds-dark-theme] .lsp-branch-popover {
   gap: 4px;
   min-width: 0;
   max-width: 100%;
-  height: 26px;
-  padding: 0 8px;
+  min-height: 26px;
+  padding: 4px 8px;
   border: 1px solid var(--dsw-alias-border-l1);
   border-radius: 7px;
   background: var(--dsw-alias-bg-base);
@@ -4014,11 +4118,12 @@ body[data-ds-dark-theme] .lsp-branch-popover {
 .lsp-oplog-toggle--loading { cursor: default; }
 .lsp-oplog-toggle--loading:hover { background: var(--dsw-alias-bg-base); }
 .lsp-oplog-summary {
+  flex: 1 1 auto;
   min-width: 0;
-  overflow: hidden;
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  text-align: left;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 .lsp-oplog {
   display: grid;
@@ -4036,13 +4141,12 @@ body[data-ds-dark-theme] .lsp-branch-popover {
 .lsp-oplog-line { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; min-width: 0; }
 .lsp-oplog-time, .lsp-oplog-kind { flex: none; color: var(--dsw-alias-label-tertiary); }
 .lsp-oplog-kind { min-width: 24px; }
-.lsp-oplog-cred { flex: none; color: var(--dsw-alias-state-warn-primary); white-space: nowrap; }
 .lsp-oplog-text {
+  flex: 1 1 200px;
   min-width: 0;
-  overflow: hidden;
   color: var(--dsw-alias-label-secondary);
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 .lsp-oplog-meta { flex: none; color: var(--dsw-alias-label-tertiary); }
 .lsp-oplog-meta--error { color: var(--dsw-alias-state-error-primary); }
@@ -4139,6 +4243,8 @@ body[data-ds-dark-theme] .lsp-popover {
   outline: 2px solid var(--dsw-alias-brand-primary);
   outline-offset: 1px;
 }
+.lsp-credentials { container-type: inline-size; color: var(--dsw-alias-label-primary); font-size: 13px; line-height: 1.6; }
+.lsp-credentials * { box-sizing: border-box; }
 .lsp-form,
 .lsp-credentials {
   display: grid;
@@ -4176,6 +4282,29 @@ body[data-ds-dark-theme] .lsp-popover {
   border-color: color-mix(in srgb, var(--dsw-alias-brand-primary) 65%, transparent);
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--dsw-alias-brand-primary) 14%, transparent);
 }
+.lsp-field--full { grid-column: 1 / -1; }
+.lsp-input-wrap { position: relative; display: flex; align-items: center; min-width: 0; }
+.lsp-input-wrap input { padding-right: 34px; }
+.lsp-input-toggle {
+  appearance: none;
+  position: absolute;
+  right: 4px;
+  top: 50%;
+  transform: translateY(-50%);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--dsw-alias-label-tertiary);
+  cursor: pointer;
+}
+.lsp-input-toggle:hover { background: var(--dsw-alias-interactive-bg-hover); color: var(--dsw-alias-label-primary); }
+.lsp-input-toggle:focus-visible { outline: 2px solid var(--dsw-alias-brand-primary); outline-offset: 1px; }
 .lsp-field-row { display: flex; gap: 6px; }
 .lsp-field-row input { flex: 1; min-width: 0; }
 .lsp-field-row .lsp-btn { flex: none; }
@@ -4200,27 +4329,21 @@ body[data-ds-dark-theme] .lsp-popover {
   border-radius: 9px;
   background: color-mix(in srgb, var(--dsw-alias-bg-base) 62%, transparent);
 }
-.lsp-cred-main { display: grid; min-width: 0; gap: 1px; }
-.lsp-cred-host { font-size: 12px; font-weight: 500; overflow-wrap: anywhere; }
-.lsp-cred-meta { color: var(--dsw-alias-label-tertiary); font-size: 11px; }
+.lsp-cred-main { display: flex; flex-wrap: wrap; align-items: baseline; min-width: 0; gap: 2px 6px; }
+.lsp-cred-name { font-size: 12px; font-weight: 500; overflow-wrap: anywhere; }
+.lsp-cred-host { color: var(--dsw-alias-label-secondary); font-size: 11px; overflow-wrap: anywhere; }
+.lsp-cred-main > * + *::before { content: '·'; margin-right: 6px; color: var(--dsw-alias-label-tertiary); font-weight: 400; }
 .lsp-cred-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; }
 .lsp-cred-result { font-size: 11px; line-height: 16px; }
 .lsp-cred-result--ok { color: var(--dsw-alias-state-success-primary); }
 .lsp-cred-result--error { color: var(--dsw-alias-state-error-primary); }
 .lsp-cred-notice { margin: 0; color: var(--dsw-alias-state-success-primary); font-size: 11.5px; }
-.lsp-cred-confirm { flex-basis: 100%; }
-.lsp-cred-editbar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 6px 10px;
-  padding: 8px 10px;
-  border: 1px solid color-mix(in srgb, var(--dsw-alias-state-warn-primary) 35%, transparent);
-  border-radius: 9px;
-  background: color-mix(in srgb, var(--dsw-alias-state-warn-primary) 8%, transparent);
+.lsp-cred-confirm {
+  min-width: 0;
+  color: var(--dsw-alias-state-error-primary);
+  font-size: 11px;
+  line-height: 16px;
 }
-.lsp-cred-editbar .lsp-hint { flex: 1 1 auto; min-width: 0; }
 .lsp-field input:read-only {
   background: color-mix(in srgb, var(--dsw-alias-bg-layer-2) 55%, transparent);
   color: var(--dsw-alias-label-secondary);
@@ -4230,6 +4353,21 @@ body[data-ds-dark-theme] .lsp-popover {
   gap: 10px;
   padding-top: 12px;
   border-top: 1px solid color-mix(in srgb, var(--dsw-alias-border-l1) 72%, transparent);
+}
+.lsp-cred-form .lsp-form-actions {
+  align-items: center;
+  justify-content: space-between;
+}
+.lsp-cred-form .lsp-form-actions .lsp-form-error {
+  flex: 1 1 160px;
+  min-width: 0;
+}
+.lsp-form-buttons {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-left: auto;
 }
 
 .lsp-state-card {
@@ -4663,6 +4801,27 @@ body[data-ds-dark-theme] .lsp-popover {
             inject: () => ({ client, t }),
           }, Panel)),
           'local-server-panel: main panel',
+        )
+
+        ctx.effect(
+          () => ctx.slots.inject('settings.section', () => ctx.slots.register({
+            name: 'settings.section',
+            id: PANEL_ID,
+            order: 30,
+            label: () => t('panel.label'),
+            locale: NS,
+            inject: () => ({ client, t }),
+          }, CredentialSettings)),
+          'local-server-panel: credential settings',
+        )
+
+        ctx.effect(
+          () => ctx.slots.inject('settings.section.icon', () => ctx.slots.register({
+            name: 'settings.section.icon',
+            id: PANEL_ID,
+            locale: NS,
+          }, SidebarIcon)),
+          'local-server-panel: credential settings icon',
         )
 
         ctx.effect(

@@ -114,7 +114,7 @@ test('credential API never returns the token', async () => {
     const savedResponse = await fetch(`${base}/credentials`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ host: 'https://ghe.example.com/', token }),
+      body: JSON.stringify({ host: 'https://ghe.example.com/', token, name: 'Work account' }),
     })
     assert.equal(savedResponse.status, 200)
     const savedText = await savedResponse.text()
@@ -122,6 +122,7 @@ test('credential API never returns the token', async () => {
     const saved = JSON.parse(savedText)
     assert.equal(saved.credentials.length, 1)
     assert.equal(saved.credentials[0].host, 'ghe.example.com')
+    assert.equal(saved.credentials[0].name, 'Work account')
     assert.equal(saved.credentials[0].token, undefined)
 
     const file = process.env.DSH_LOCAL_SERVER_PANEL_CREDENTIALS_FILE
@@ -130,6 +131,26 @@ test('credential API never returns the token', async () => {
 
     const listedText = await fetch(`${base}/credentials`).then((response) => response.text())
     assert.equal(listedText.includes(token), false)
+
+    const renamedResponse = await fetch(`${base}/credentials`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ host: 'ghe.example.com', name: 'Renamed account' }),
+    })
+    assert.equal(renamedResponse.status, 200)
+    const renamedText = await renamedResponse.text()
+    assert.equal(renamedText.includes(token), false)
+    const renamed = JSON.parse(renamedText)
+    assert.equal(renamed.credentials[0].name, 'Renamed account')
+    assert.equal(fs.readFileSync(file, 'utf8').includes(token), true)
+
+    const unnamedResponse = await fetch(`${base}/credentials`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ host: 'ghe.example.com', token }),
+    })
+    assert.equal(unnamedResponse.status, 400)
+    assert.equal((await unnamedResponse.json()).error.code, 'invalid_name')
 
     const removed = await fetch(`${base}/credentials/remove`, {
       method: 'POST',
@@ -145,6 +166,45 @@ test('credential API never returns the token', async () => {
   }
 })
 
+test('anonymous GitHub quota ignores environment and saved tokens and isolates network failures', async (t) => {
+  const storage = useTempStorage()
+  const previous = process.env.GITHUB_TOKEN
+  process.env.GITHUB_TOKEN = 'environment-token-123456'
+  const { server, base } = await startServer({ scanner: stubScanner() })
+  const localFetch = globalThis.fetch
+  const calls = []
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    calls.push({ url, authorized: new Headers(options.headers).has('authorization') })
+    if (calls.length > 2) throw new Error('offline')
+    const remaining = calls.length === 1 ? 42 : 0
+    return Response.json({ resources: { core: { limit: 60, remaining } } })
+  })
+  try {
+    const quota = `${base}/credentials/anonymous-rate-limit`
+    const first = await localFetch(quota)
+    assert.equal(first.status, 200)
+    assert.deepEqual(await first.json(), { limit: 60, remaining: 42, resetAt: null })
+
+    const saved = await localFetch(`${base}/credentials`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ host: 'github.com', token: 'saved-token-123456', name: 'GitHub' }),
+    })
+    assert.equal(saved.status, 200)
+    assert.equal((await localFetch(quota).then(response => response.json())).remaining, 0)
+    assert.equal((await localFetch(quota)).status, 502)
+    const listed = await localFetch(`${base}/credentials`).then(response => response.json())
+    assert.equal(listed.credentials[0].host, 'github.com')
+    assert.deepEqual(calls, Array(3).fill({ url: 'https://api.github.com/rate_limit', authorized: false }))
+  } finally {
+    if (previous === undefined) delete process.env.GITHUB_TOKEN
+    else process.env.GITHUB_TOKEN = previous
+    await new Promise(resolve => server.close(resolve))
+    fs.rmSync(storage.directory, { recursive: true, force: true })
+    storage.restore()
+  }
+})
+
 test('credential API rejects an embedded-credential host without echoing it', async () => {
   const storage = useTempStorage()
   const { server, base } = await startServer({ scanner: stubScanner() })
@@ -153,7 +213,7 @@ test('credential API rejects an embedded-credential host without echoing it', as
     const response = await fetch(`${base}/credentials`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ host: `https://user:${secret}@ghe.example.com`, token: 'token-value-123456' }),
+      body: JSON.stringify({ host: `https://user:${secret}@ghe.example.com`, token: 'token-value-123456', name: 'Work account' }),
     })
     assert.equal(response.status, 400)
     const text = await response.text()

@@ -15,6 +15,7 @@ import path from 'node:path'
 
 export const MAX_CREDENTIALS = 20
 export const MAX_TOKEN_LENGTH = 1024
+export const MAX_CREDENTIAL_NAME_LENGTH = 100
 const MIN_TOKEN_LENGTH = 8
 
 export class CredentialError extends Error {
@@ -106,15 +107,34 @@ export function normalizeToken(input) {
   return token
 }
 
+/** Validate and trim an optional credential display name. */
+export function normalizeCredentialName(input) {
+  if (input === undefined || input === null) return ''
+  if (typeof input !== 'string') return null
+  const name = input.trim()
+  if (name.length > MAX_CREDENTIAL_NAME_LENGTH) return null
+  if (/[\u0000-\u001f\u007f]/.test(name)) return null
+  return name
+}
+
+/**
+ * Resolve the environment token for github.com and the variable it came from.
+ * Environment tokens are only considered for github.com.
+ */
+export function resolveEnvironmentToken(host) {
+  if (!isGitHubDotCom(host)) return null
+  const variable = process.env.GITHUB_TOKEN ? 'GITHUB_TOKEN' : (process.env.GH_TOKEN ? 'GH_TOKEN' : null)
+  if (!variable) return null
+  const token = normalizeToken(process.env[variable])
+  return token ? { token, variable } : null
+}
+
 /**
  * The environment token is a fallback for github.com only. It is never sent
  * to another host, even when a project points at one.
  */
 export function environmentTokenFor(host) {
-  if (!isGitHubDotCom(host)) return null
-  const raw = process.env.GITHUB_TOKEN || process.env.GH_TOKEN
-  if (typeof raw !== 'string') return null
-  return normalizeToken(raw)
+  return resolveEnvironmentToken(host)?.token ?? null
 }
 
 /** Replace every occurrence of each secret in `text`. */
@@ -194,6 +214,7 @@ export class CredentialStore {
       const createdAt = safeIso(raw?.createdAt) ?? nowIso()
       this.entries.set(host, {
         host,
+        name: normalizeCredentialName(raw?.name) ?? '',
         token,
         createdAt,
         updatedAt: safeIso(raw?.updatedAt) ?? createdAt,
@@ -226,6 +247,7 @@ export class CredentialStore {
       .sort((left, right) => left.host.localeCompare(right.host))
       .map(entry => ({
         host: entry.host,
+        name: entry.name,
         createdAt: entry.createdAt,
         updatedAt: entry.updatedAt,
       }))
@@ -247,36 +269,49 @@ export class CredentialStore {
    * Environment variables are only considered for github.com.
    */
   resolveToken(host) {
-    const token = this.tokenFor(host)
-    if (token) return { token, source: 'credential' }
-    const environment = environmentTokenFor(host)
-    if (environment) return { token: environment, source: 'environment' }
+    const canonical = normalizeHost(host)
+    const entry = canonical === null ? null : this.entries.get(canonical)
+    if (entry?.token) {
+      return { token: entry.token, source: 'credential', name: entry.name ?? '' }
+    }
+    const environment = resolveEnvironmentToken(host)
+    if (environment) {
+      return { token: environment.token, source: 'environment', variable: environment.variable }
+    }
     return null
   }
 
-  set({ host, token } = {}) {
+  set({ host, token, name } = {}) {
     this.ensureReady()
     const canonical = normalizeHost(host)
     if (!canonical) {
       throw new CredentialError('invalid_host', 'Enter a valid HTTPS host name without a path')
     }
-    const value = normalizeToken(token)
+    const existing = this.entries.get(canonical)
+    // 更新已有凭证时省略 token 表示只改名称，保留原令牌；提供 token 则校验并替换。
+    const keepsToken = existing !== undefined && token === undefined
+    const value = keepsToken ? existing.token : normalizeToken(token)
     if (!value) {
       throw new CredentialError('invalid_token', 'Enter a valid token (8–1024 printable characters)')
     }
-    const existing = this.entries.get(canonical)
+    const normalizedName = normalizeCredentialName(name)
+    if (normalizedName === null || normalizedName === '') {
+      throw new CredentialError('invalid_name', `Enter a credential name of up to ${MAX_CREDENTIAL_NAME_LENGTH} characters`)
+    }
     if (!existing && this.entries.size >= MAX_CREDENTIALS) {
       throw new CredentialError('credential_limit', `At most ${MAX_CREDENTIALS} hosts can be configured`)
     }
+    const nextName = normalizedName
     const now = nowIso()
     this.entries.set(canonical, {
       host: canonical,
+      name: nextName,
       token: value,
       createdAt: existing?.createdAt ?? now,
       updatedAt: now,
     })
     this.save()
-    return { host: canonical, createdAt: this.entries.get(canonical).createdAt, updatedAt: now }
+    return { host: canonical, name: nextName, createdAt: this.entries.get(canonical).createdAt, updatedAt: now }
   }
 
   remove(host) {

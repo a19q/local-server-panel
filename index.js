@@ -132,6 +132,7 @@ function sendError(response, error) {
     || info.code === 'body_too_large'
     || info.code === 'invalid_host'
     || info.code === 'invalid_token'
+    || info.code === 'invalid_name'
     || info.code === 'credential_limit'
     || info.code === 'invalid_branch'
   ) {
@@ -457,6 +458,13 @@ export function apply(ctx, config = {}) {
 
     // ---- 凭证 -------------------------------------------------------------
 
+    if (method === 'GET' && suffix === '/credentials/anonymous-rate-limit') {
+      // 匿名额度按出口 IP 共享，不能解析已保存的凭证或环境令牌。
+      const { rateLimit } = await testCredentialToken('github.com', null, 'anonymous')
+      sendJson(response, 200, rateLimit)
+      return
+    }
+
     if (method === 'GET' && suffix === '/credentials') {
       sendJson(response, 200, credentialSnapshot())
       return
@@ -464,7 +472,7 @@ export function apply(ctx, config = {}) {
 
     if (method === 'POST' && suffix === '/credentials') {
       const body = await readJsonBody(request)
-      credentials.set({ host: body.host, token: body.token })
+      credentials.set({ host: body.host, token: body.token, name: body.name })
       // 旧 token 拉取的 release/compare 缓存必须丢弃，下次快照用新 token。
       store.clearRemoteCaches()
       sendJson(response, 200, credentialSnapshot())

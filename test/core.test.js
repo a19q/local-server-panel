@@ -194,11 +194,12 @@ test('CredentialStore stores metadata without ever exposing the token', () => {
   const directory = tempDirectory()
   const file = path.join(directory, 'nested', 'credentials.json')
   const store = new CredentialStore({ dataFile: file })
-  store.set({ host: 'https://ghe.example.com/', token: 'token-value-123456' })
+  store.set({ host: 'https://ghe.example.com/', token: 'token-value-123456', name: '  Work account  ' })
 
   const listed = store.list()
   assert.equal(listed.length, 1)
   assert.equal(listed[0].host, 'ghe.example.com')
+  assert.equal(listed[0].name, 'Work account')
   assert.equal(listed[0].token, undefined)
   assert.equal(JSON.stringify(listed).includes('token-value-123456'), false)
   assert.equal(store.tokenFor('ghe.example.com'), 'token-value-123456')
@@ -210,9 +211,15 @@ test('CredentialStore stores metadata without ever exposing the token', () => {
   const raw = fs.readFileSync(file, 'utf8')
   assert.equal(raw.includes('token-value-123456'), true, 'the token is stored on disk for use')
 
-  store.set({ host: 'ghe.example.com', token: 'second-token-123456' })
+  store.set({ host: 'ghe.example.com', name: 'Renamed account' })
+  assert.equal(store.list().length, 1)
+  assert.equal(store.list()[0].name, 'Renamed account')
+  assert.equal(store.tokenFor('ghe.example.com'), 'token-value-123456')
+
+  store.set({ host: 'ghe.example.com', token: 'second-token-123456', name: 'Renamed account' })
   assert.equal(store.list().length, 1)
   assert.equal(store.list()[0].host, 'ghe.example.com')
+  assert.equal(store.list()[0].name, 'Renamed account')
   assert.equal(store.tokenFor('ghe.example.com'), 'second-token-123456')
 
   store.remove('ghe.example.com')
@@ -221,18 +228,65 @@ test('CredentialStore stores metadata without ever exposing the token', () => {
   fs.rmSync(directory, { recursive: true, force: true })
 })
 
+test('CredentialStore updates the name of a legacy credential without a token', () => {
+  const directory = tempDirectory()
+  const file = path.join(directory, 'credentials.json')
+  fs.mkdirSync(directory, { recursive: true })
+  fs.writeFileSync(file, JSON.stringify({
+    schemaVersion: 1,
+    credentials: [{
+      host: 'github.com',
+      token: 'legacy-token-123456',
+      createdAt: '2026-01-01T00:00:00.000Z',
+      updatedAt: '2026-01-01T00:00:00.000Z',
+    }],
+  }))
+  const store = new CredentialStore({ dataFile: file })
+  assert.equal(store.list()[0].name, '')
+  store.set({ host: 'github.com', name: 'Work account' })
+  assert.equal(store.list()[0].name, 'Work account')
+  assert.equal(store.tokenFor('github.com'), 'legacy-token-123456')
+  fs.rmSync(directory, { recursive: true, force: true })
+})
+
 test('CredentialStore validates host and token without echoing the token', () => {
   const directory = tempDirectory()
   const store = new CredentialStore({ dataFile: path.join(directory, 'credentials.json') })
 
   assert.throws(
-    () => store.set({ host: 'https://user:secret@ghe.example.com', token: 'token-value-123456' }),
+    () => store.set({ host: 'https://user:secret@ghe.example.com', token: 'token-value-123456', name: 'Work account' }),
     error => error.code === 'invalid_host' && !error.message.includes('secret'),
   )
   assert.throws(
-    () => store.set({ host: 'ghe.example.com', token: 'short' }),
+    () => store.set({ host: 'ghe.example.com', token: 'short', name: 'Work account' }),
     error => error.code === 'invalid_token',
   )
+  assert.throws(
+    () => store.set({ host: 'ghe.example.com', name: 'No token' }),
+    error => error.code === 'invalid_token',
+  )
+  assert.throws(
+    () => store.set({ host: 'ghe.example.com', token: 'token-value-123456' }),
+    error => error.code === 'invalid_name',
+  )
+  assert.throws(
+    () => store.set({ host: 'ghe.example.com', token: 'token-value-123456', name: '   ' }),
+    error => error.code === 'invalid_name',
+  )
+  assert.throws(
+    () => store.set({ host: 'ghe.example.com', token: 'token-value-123456', name: 'x'.repeat(101) }),
+    error => error.code === 'invalid_name',
+  )
+  store.set({ host: 'ghe.example.com', token: 'token-value-123456', name: 'Work account' })
+  assert.throws(
+    () => store.set({ host: 'ghe.example.com', name: '   ' }),
+    error => error.code === 'invalid_name',
+  )
+  assert.throws(
+    () => store.set({ host: 'ghe.example.com', token: 'short', name: 'Work account' }),
+    error => error.code === 'invalid_token',
+  )
+  assert.equal(store.tokenFor('ghe.example.com'), 'token-value-123456')
   fs.rmSync(directory, { recursive: true, force: true })
 })
 
@@ -244,11 +298,27 @@ test('environment tokens only apply to github.com', () => {
   try {
     const directory = tempDirectory()
     const store = new CredentialStore({ dataFile: path.join(directory, 'credentials.json') })
-    assert.deepEqual(store.resolveToken('github.com'), { token: 'env-token-123456', source: 'environment' })
+    assert.deepEqual(store.resolveToken('github.com'), {
+      token: 'env-token-123456',
+      source: 'environment',
+      variable: 'GITHUB_TOKEN',
+    })
     assert.equal(store.resolveToken('ghe.example.com'), null)
 
-    store.set({ host: 'github.com', token: 'stored-token-123456' })
-    assert.deepEqual(store.resolveToken('github.com'), { token: 'stored-token-123456', source: 'credential' })
+    delete process.env.GITHUB_TOKEN
+    process.env.GH_TOKEN = 'gh-env-token-123456'
+    assert.deepEqual(store.resolveToken('github.com'), {
+      token: 'gh-env-token-123456',
+      source: 'environment',
+      variable: 'GH_TOKEN',
+    })
+
+    store.set({ host: 'github.com', token: 'stored-token-123456', name: 'GitHub' })
+    assert.deepEqual(store.resolveToken('github.com'), {
+      token: 'stored-token-123456',
+      source: 'credential',
+      name: 'GitHub',
+    })
     fs.rmSync(directory, { recursive: true, force: true })
   } finally {
     if (previousGithub === undefined) delete process.env.GITHUB_TOKEN
@@ -474,8 +544,8 @@ test('ProjectStore persists the baseline branch per project', async () => {
 test('ProjectStore derives the token from repoUrl, not a stale host field', () => {
   const directory = tempDirectory()
   const credentials = new CredentialStore({ dataFile: path.join(directory, 'credentials.json') })
-  credentials.set({ host: 'github.com', token: 'github-token-123456' })
-  credentials.set({ host: 'ghe.example.com', token: 'ghe-token-123456' })
+  credentials.set({ host: 'github.com', token: 'github-token-123456', name: 'GitHub' })
+  credentials.set({ host: 'ghe.example.com', token: 'ghe-token-123456', name: 'GHE' })
   const store = new ProjectStore({
     dataFile: path.join(directory, 'projects.json'),
     seed: false,
@@ -485,6 +555,13 @@ test('ProjectStore derives the token from repoUrl, not a stale host field', () =
   assert.equal(
     store.tokenFor({ repoUrl: 'https://ghe.example.com/o/r', host: 'github.com' }),
     'ghe-token-123456',
+  )
+  assert.deepEqual(
+    store.authFor({ repoUrl: 'https://ghe.example.com/o/r', host: 'github.com' }),
+    {
+      token: 'ghe-token-123456',
+      credential: { host: 'ghe.example.com', source: 'credential', name: 'GHE' },
+    },
   )
   assert.equal(store.tokenFor({ repoUrl: 'not a repo', host: 'github.com' }), null)
   fs.rmSync(directory, { recursive: true, force: true })
@@ -597,7 +674,7 @@ test('operation log records GitHub calls without the token', async () => {
     const { value, operations } = await withOperationLog(
       () => fetchLatestInfo(
         { repoUrl: 'https://ghe.example.com/o/r' },
-        { baseline: 'main', token, credential: { host: 'ghe.example.com', source: 'credential' } },
+        { baseline: 'main', token, credential: { host: 'ghe.example.com', source: 'credential', name: 'GHE' } },
       ),
     )
     assert.equal(value.version, 'v1.0.0')
@@ -609,7 +686,43 @@ test('operation log records GitHub calls without the token', async () => {
       assert.equal(entry.status, 200)
       assert.equal(Number.isFinite(entry.durationMs), true)
       assert.match(entry.url, /^https:\/\/ghe\.example\.com\/api\/v3\/repos\/o\/r\//)
-      assert.deepEqual(entry.credential, { host: 'ghe.example.com', source: 'credential' })
+      assert.deepEqual(entry.credential, { host: 'ghe.example.com', source: 'credential', name: 'GHE' })
+    }
+  })
+})
+
+test('operation log records the environment token variable without the token', async () => {
+  const token = 'ghp_environment_log_secret'
+  await withFetchStub(async (url) => {
+    if (String(url).endsWith('/releases/latest')) {
+      return new Response(JSON.stringify({ tag_name: 'v1.0.0' }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      })
+    }
+    return new Response(JSON.stringify([{ sha: 'abc1234', commit: { message: 'initial' } }]), {
+      status: 200,
+      headers: { 'content-type': 'application/json' },
+    })
+  }, async () => {
+    const { operations } = await withOperationLog(
+      () => fetchLatestInfo(
+        { repoUrl: 'https://github.com/o/r' },
+        {
+          baseline: 'main',
+          token,
+          credential: { host: 'github.com', source: 'environment', variable: 'GITHUB_TOKEN' },
+        },
+      ),
+    )
+    assert.equal(operations.length, 2)
+    assert.equal(JSON.stringify(operations).includes(token), false)
+    for (const entry of operations) {
+      assert.deepEqual(entry.credential, {
+        host: 'github.com',
+        source: 'environment',
+        variable: 'GITHUB_TOKEN',
+      })
     }
   })
 })

@@ -13,9 +13,10 @@ DSH 主面板插件，把「本地部署版本跟踪」和「本机端口发现�
   - **版本**：当前版本与最新版本；可更新时在版本旁标注目标版本，最新版本可跳转 GitHub 发布页。
   - **提交**：部署提交短 SHA、标签与「落后基线 N 个提交」等关系；基线分支下拉框来自 `GET /projects/branches`，输入关键字可模糊筛选分支，选中即保存。
   - **详情**：部署服务（Compose 全部非 init 服务，含主服务与依赖）的状态 chip。点击部署服务 chip 会在右栏切到「按服务」分组、展开命中的分组并高亮滚动到对应端口（按发布端口号或 Docker 容器名匹配），再次点击取消定位。
-  - **页脚**：该项目最近一次检查的调用次数与最近一条操作（可展开操作日志）、「检查更新」、右侧「移除项目」（二次确认，不会删除文件或停止服务）。三者始终保持在同一行不换行；展开的调用日志中会用黄字标注每次 GitHub 请求使用的凭证（主机凭证、环境变量令牌或匿名访问）。
+  - **页脚**：该项目最近一次检查的调用次数与最近一条操作（可展开操作日志）、「检查更新」、右侧「移除项目」（二次确认，不会删除文件或停止服务）。三者始终保持在同一行不换行；展开的调用日志会完整换行显示 git 命令或 API 的完整 curl 请求（含请求头），不省略；已保存令牌在 `Authorization` 头中用凭证名称代替真实令牌值，环境变量令牌显示为 `$GITHUB_TOKEN` / `$GH_TOKEN`，匿名请求不带 `Authorization` 头。
 - 「更新」会新建对话并填入更新提示词，插件本身不执行 git 或 Docker 命令。
-- 「凭证」入口位于顶部状态行，显示已保存的凭证数量，点击后打开凭证管理弹层，可查看、编辑、添加、测试和删除各 GitHub 主机的令牌。公开仓库未配置凭证时仍可通过 GitHub 公开 REST API 匿名检查更新。令牌只写入本机私有文件，保存后不再返回页面，也不会出现在项目数据和更新提示词里。
+- 顶部「凭证」卡显示已保存的凭证数量。点击后直达 DSH「设置 → Local Dev Server」页面，可添加、编辑、测试和删除各 GitHub 主机的凭证；凭证名称必填，令牌输入框可切换显示或隐藏；编辑已有凭证时可修改名称，令牌留空使用原令牌，输入新令牌则替换。令牌只写入本机私有文件，保存后不再返回页面，也不会出现在项目数据和更新提示词里。
+- 凭证卡与设置区常显 `Unauthenticated rate limit 剩余/上限`（绿色文字），使用匿名查询，不受已保存令牌或环境令牌影响；各凭证点击「测试」后在凭证行内显示「令牌有效 · Rate Limit 剩余/上限」，与凭证名称/主机同一行。页面可见时每分钟通过 `/rate_limit` 查询一次，不消耗常规请求额度。查询失败时只显示上限（通常为每小时 60 次）。未配置令牌时，公开仓库仍可匿名检查更新。
 
 ### 右栏：本机端口
 
@@ -55,7 +56,7 @@ DSH 主面板插件，把「本地部署版本跟踪」和「本机端口发现�
 所有路由挂在 `/api/local-server-panel` 下：
 
 - `GET /projects`、`GET /projects/branches`、`POST /projects`、`POST /projects/baseline`、`POST /remove`、`POST /refresh`
-- `GET /credentials`、`POST /credentials`、`POST /credentials/remove`、`POST /credentials/test`
+- `GET /credentials`、`GET /credentials/anonymous-rate-limit`、`POST /credentials`、`POST /credentials/remove`、`POST /credentials/test`
 - `GET /ports?refresh=1`、`POST /ports/refresh`、`POST /ports/stop`
 
 端口接口返回 `{ ok: true, data: { generatedAt, tool, services, totals } }`；项目与凭证接口直接返回快照对象。
