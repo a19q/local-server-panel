@@ -179,7 +179,7 @@ local-server-Panel/
 
 - 运行时与依赖：Node.js `>=20.0.0`（ES modules，`"type": "module"`，见 `engines` 与 `.nvmrc`）；运行时零第三方依赖；浏览器端 `require('react')` 由 DSH 客户端运行时提供；开发期依赖 ESLint 与 Prettier。
 - 本地启动：仓库没有独立的启动脚本或开发服务器入口，插件需在 DSH 环境中通过 `cordis.patch.yml` 的 bundle patch 加载；仓库未提供该加载命令的文档。
-- 测试：使用 Node 内置测试运行器与 `node:assert/strict`，命令为 `npm test`（即 `node --test test/`）。测试覆盖：
+- 测试：使用 Node 内置测试运行器与 `node:assert/strict`，命令为 `npm test`（即 `node --test`，自动发现 `test/` 下的用例）。测试覆盖：
   - `test/api.test.js`：注入桩扫描器与临时存储，验证路由、请求体校验、loopback/Origin 防护与端口响应信封。
   - `test/core.test.js`：仓库 URL 解析、分支校验、版本匹配、凭证存储、ProjectStore、操作日志等。
   - `test/ports.test.js`：`lsof` / `ss` 解析、探测标题提取、停止进程、端口到项目关联。
