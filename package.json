@@ -1,17 +1,44 @@
 {
-  "name": "@local/local-server-panel",
-  "version": "1.0.0",
+  "name": "@a19q/local-server-panel",
+  "version": "0.1.0",
   "private": true,
   "description": "本地开发面板：追踪本地部署的 GitHub 项目、Compose 服务与可用更新，同时发现本机监听端口与 Web 服务。",
+  "license": "MIT",
+  "author": "a19q",
+  "homepage": "https://github.com/a19q/local-server-panel#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/a19q/local-server-panel.git"
+  },
+  "bugs": {
+    "url": "https://github.com/a19q/local-server-panel/issues"
+  },
+  "keywords": [
+    "dsh",
+    "dsh-plugin",
+    "local-development",
+    "port-scanner",
+    "docker-compose",
+    "github-release"
+  ],
   "type": "module",
+  "engines": {
+    "node": ">=20.0.0"
+  },
   "scripts": {
-    "test": "node --test test/"
+    "test": "node --test test/",
+    "lint": "eslint .",
+    "lint:fix": "eslint . --fix",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "prepack": "npm test"
   },
   "exports": {
     ".": "./index.js",
     "./client": "./client.js",
     "./locale/*.json": "./locale/*.json",
-    "./icon": "./icon.svg"
+    "./icon": "./icon.svg",
+    "./package.json": "./package.json"
   },
   "files": [
     "index.js",
@@ -22,9 +49,18 @@
     "client.js",
     "cordis.patch.yml",
     "locale/*.json",
+    "icon.svg",
     "README.md",
-    "icon.svg"
+    "CHANGELOG.md",
+    "LICENSE"
   ],
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "eslint": "^10.17.0",
+    "eslint-config-prettier": "^10.2.0",
+    "globals": "^17.15.0",
+    "prettier": "^3.10.3"
+  },
   "dsh": {
     "bundle": {
       "patch": "./cordis.patch.yml"

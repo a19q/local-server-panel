@@ -1,0 +1,6 @@
+node_modules/
+package-lock.json
+*.tgz
+docs/images/
+# Prettier 对中文表格的列宽计算不准，Markdown 保持手写对齐
+*.md

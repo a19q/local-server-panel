@@ -159,9 +159,9 @@ local-server-Panel/
 ## 6. 部署与基础设施（Deployment & Infrastructure）
 
 - 部署环境：作为 DSH 插件运行在用户本机的 DSH Host Node.js 进程内；浏览器端由 DSH Web 客户端加载。仓库内没有独立服务器入口或守护进程配置。
-- 分发方式：`package.json` 声明为私有包 `@local/local-server-panel`（`private: true`），通过 `dsh.bundle.patch` 指向 `cordis.patch.yml`，以 `insert` 条目注册插件；`dsh.client` 声明 `platform: web`、`immediately: true`，并注入 `@deepseek-ai/dsh-client-locale`、`dsh-client-ui-layout`、`dsh-client-ui-sidebar`、`dsh-client-ui-workspace`、`dsh-client-ui-conversation`。[待确认：实际分发方式与私有 registry 配置]
+- 分发方式：`package.json` 声明为私有包 `@a19q/local-server-panel`（`private: true`），通过 `dsh.bundle.patch` 指向 `cordis.patch.yml`，以 `insert` 条目注册插件；`dsh.client` 声明 `platform: web`、`immediately: true`，并注入 `@deepseek-ai/dsh-client-locale`、`dsh-client-ui-layout`、`dsh-client-ui-settings`、`dsh-client-ui-sidebar`、`dsh-client-ui-workspace`、`dsh-client-ui-conversation`。包只以 GitHub Release 的 tgz 附件分发，不发布到 npm registry。
 - 关键运行资源：无需独立数据库或容器；依赖宿主提供的 Web 服务器；运行期会启动短生命周期的 `git`、`docker`、`lsof`、`ss`、`ps` 子进程。
-- CI/CD：工作区中没有 CI 配置、Dockerfile 或部署脚本，暂无 CI/CD 流水线证据。
+- CI/CD：`.github/workflows/test.yml` 在 push 到 `main`、PR 与手动触发时，用 Ubuntu/macOS 与 Node 20/22/24 矩阵执行 `npm ci`、`npm test`、`npm run lint`、`npm run format:check`。仓库没有 Dockerfile 或部署脚本。
 - 配置与密钥管理：无配置文件模板；通过环境变量 `DSH_HOME`、`DSH_LOCAL_SERVER_PANEL_DATA_FILE`、`DSH_LOCAL_SERVER_PANEL_CREDENTIALS_FILE` 调整路径，兼容旧变量 `DSH_DEPLOYMENT_DATA_FILE`、`DSH_DEPLOYMENT_CREDENTIALS_FILE`；`GITHUB_TOKEN` / `GH_TOKEN` 仅作为 github.com 的兜底令牌。令牌以明文保存在私有权限文件中，没有外部密钥管理服务。
 - 监控与日志：Host 使用 `console.info` / `console.warn` 输出迁移、初始化与请求失败信息；单次检查的 git/GitHub 操作记录随快照返回并在 UI 中展开查看；没有指标、追踪后端或持久化日志。
 
@@ -177,22 +177,21 @@ local-server-Panel/
 
 ## 8. 开发与测试环境（Development & Testing Environment）
 
-- 运行时与依赖：Node.js（ES modules，`"type": "module"`）；`package.json` 未声明 `engines`。[待确认：支持的 Node.js 版本] 运行时零第三方依赖；浏览器端 `require('react')` 由 DSH 客户端运行时提供。
+- 运行时与依赖：Node.js `>=20.0.0`（ES modules，`"type": "module"`，见 `engines` 与 `.nvmrc`）；运行时零第三方依赖；浏览器端 `require('react')` 由 DSH 客户端运行时提供；开发期依赖 ESLint 与 Prettier。
 - 本地启动：仓库没有独立的启动脚本或开发服务器入口，插件需在 DSH 环境中通过 `cordis.patch.yml` 的 bundle patch 加载；仓库未提供该加载命令的文档。
 - 测试：使用 Node 内置测试运行器与 `node:assert/strict`，命令为 `npm test`（即 `node --test test/`）。测试覆盖：
   - `test/api.test.js`：注入桩扫描器与临时存储，验证路由、请求体校验、loopback/Origin 防护与端口响应信封。
   - `test/core.test.js`：仓库 URL 解析、分支校验、版本匹配、凭证存储、ProjectStore、操作日志等。
   - `test/ports.test.js`：`lsof` / `ss` 解析、探测标题提取、停止进程、端口到项目关联。
-- 代码质量工具：仓库内没有 ESLint、Prettier、TypeScript 或类型检查配置，暂无统一静态检查命令。
-- 常用验证命令：`npm test`；手动验证需在 DSH 宿主中加载插件后访问面板。测试可通过 `DSH_DEPLOYMENT_DATA_FILE` / `DSH_DEPLOYMENT_CREDENTIALS_FILE` 等环境变量隔离数据路径。
+- 代码质量工具：ESLint flat config（`eslint.config.js`，含 `eslint-config-prettier`）与 Prettier（`.prettierrc`）；`npm run lint`、`npm run lint:fix`、`npm run format`、`npm run format:check`。Markdown 由 Prettier 忽略，保持中文表格手写对齐。
+- 常用验证命令：`npm test`、`npm run lint`、`npm run format:check`；手动验证需在 DSH 宿主中加载插件后访问面板。测试可通过 `DSH_DEPLOYMENT_DATA_FILE` / `DSH_DEPLOYMENT_CREDENTIALS_FILE` 等环境变量隔离数据路径。
 
 ## 9. 未来规划 / 路线图（Future Considerations / Roadmap）
 
 当前仓库没有 TODO、路线图或计划变更文件，以下均为基于现有实现与 README 限制项提出的建议：
 
-- 建议：拆分 `client.js`（约 4110 行）为视图组件、i18n 词典、格式化函数与样式模块，降低单文件维护与合并冲突成本。
+- 建议：拆分 `client.js`（约 4840 行）为视图组件、i18n 词典、格式化函数与样式模块，降低单文件维护与合并冲突成本。
 - 建议：为客户端纯函数（分组、关联映射、提示词生成）补充可执行测试，目前测试只覆盖 Host 侧。
-- 建议：在 `package.json` 增加 `engines`，并加入 CI 自动运行 `npm test`，明确支持版本与回归门槛。
 - 建议：将明文令牌改为系统钥匙串或加密存储，减少仅依赖文件权限的风险。
 - 建议：端口能力可扩展 UDP 监听、容器级停止（`docker stop`）以及 Docker Desktop 代理进程的项目归属；当前只能停止宿主转发进程。
 - 建议：为 HTTP 探测提供可配置的 TLS 校验与探测开关，避免对自签名服务静默降级，并减少访问日志噪声。
@@ -200,10 +199,11 @@ local-server-Panel/
 
 ## 10. 项目标识（Project Identification）
 
-- 项目名称：local-server-panel（包名 `@local/local-server-panel`，侧栏入口 id `local-dev-server`）
-- 仓库地址：[待确认：工作区不是 Git 仓库，未见远程地址]
+- 项目名称：local-server-panel（包名 `@a19q/local-server-panel`，侧栏入口 id `local-dev-server`）
+- 仓库地址：<https://github.com/a19q/local-server-panel>
+- 许可证：MIT（见 `LICENSE`）
 - 主要联系人/团队：[待确认：仓库内无 CODEOWNERS 或维护者信息]
-- 最后更新日期：2026-12-14
+- 最后更新日期：2026-12-18
 
 ## 11. 术语表 / 缩略语（Glossary / Acronyms）
 

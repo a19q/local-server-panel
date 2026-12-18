@@ -2,6 +2,9 @@
 
 ![local-server-panel 界面](docs/images/panel.png)
 
+[![test](https://github.com/a19q/local-server-panel/actions/workflows/test.yml/badge.svg)](https://github.com/a19q/local-server-panel/actions/workflows/test.yml)
+[![license: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+
 ## 简介
 
 DSH 主面板插件，把本地部署版本跟踪与本机端口发现合并到一个页面：左侧查看已登记 GitHub 项目的部署版本、基线差距与 Compose 服务，右侧查看本机监听端口与 Web 服务。
@@ -16,10 +19,11 @@ DSH 主面板插件，把本地部署版本跟踪与本机端口发现合并到�
 
 ## 快速开始
 
-- 作为 DSH 插件加载（`package.json` 的 `dsh.bundle.patch` 指向 `cordis.patch.yml`），启用后侧栏出现 `local-server-panel` 入口，有项目可更新时图标显示提示点。
+- 需要 Node.js `>=20`（见 `.nvmrc`）。运行期零第三方依赖；`npm install` 只安装 ESLint / Prettier 等开发工具。
+- 从 [Releases](https://github.com/a19q/local-server-panel/releases) 下载 `a19q-local-server-panel-*.tgz`，作为 DSH 插件加载（`package.json` 的 `dsh.bundle.patch` 指向 `cordis.patch.yml`），启用后侧栏出现 `local-server-panel` 入口，有项目可更新时图标显示提示点。本项目不发布到 npm。
 - 数据保存在 `~/.dsh/local-server-panel/`：项目为 `projects.json`，凭证为 `credentials.json`（目录 `0700`、文件 `0600`，令牌明文保存，仅依赖文件权限保护）。可用 `DSH_LOCAL_SERVER_PANEL_DATA_FILE` / `DSH_LOCAL_SERVER_PANEL_CREDENTIALS_FILE` 覆盖路径；首次启动会尝试迁移旧 `deployment-manager` 数据。
 - GitHub 令牌优先级：已保存凭证 → Host 环境变量 `GITHUB_TOKEN`（优先）或 `GH_TOKEN`（仅 github.com）→ 匿名访问。公开仓库无令牌也可匿名检查更新（60 次/小时），私有仓库需要令牌。
-- 开发：`npm test` 运行 Node 内置测试。修改 Host 侧文件后需完全重启 DSH 使插件生效，仅修改 `client.js` 刷新页面即可。
+- 开发：`npm test` 运行 Node 内置测试，`npm run lint` 与 `npm run format:check` 检查代码风格。修改 Host 侧文件后需完全重启 DSH 使插件生效，仅修改 `client.js` 刷新页面即可。
 
 ## 使用
 
@@ -40,3 +44,13 @@ DSH 主面板插件，把本地部署版本跟踪与本机端口发现合并到�
 - 停止等同 `kill`，没有服务管理器托管时进程不会自动拉起；移除项目不删除文件、不停止服务、不清理 Docker 卷。
 - 端口探测会向本机端口发送 `GET /`，可能出现在服务访问日志中，且不校验 TLS 证书。
 - 接口只接受本机 loopback 请求；不上传文件、对话或密钥。运行依赖本机 `lsof` / `ss`、`ps` 与可选的 `docker` 命令。
+
+## 贡献
+
+- 提交前请确认 `npm test`、`npm run lint`、`npm run format:check` 全部通过；CI 会在 Node 20/22/24 上重复这些检查。
+- 代码风格由 Prettier 统一（无分号、单引号、100 列），提交前可运行 `npm run format`。
+- 架构与模块职责见 [ARCHITECTURE.md](ARCHITECTURE.md)。
+
+## 许可证
+
+[MIT](LICENSE) © a19q

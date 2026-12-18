@@ -3,5 +3,5 @@
 # client 侧注册侧栏入口与主面板。
 - insert:
     - id: local-server-panel
-      name: '@local/local-server-panel'
+      name: '@a19q/local-server-panel'
       config: {}

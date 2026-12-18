@@ -12,6 +12,9 @@ coverage/
 *.log
 npm-debug.log*
 
+# 本地打包产物
+*.tgz
+
 # macOS / 编辑器
 .DS_Store
 .idea/
