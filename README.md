@@ -1,5 +1,7 @@
 # local-server-panel
 
+![local-server-panel 界面](docs/images/panel.png)
+
 ## 简介
 
 DSH 主面板插件，把本地部署版本跟踪与本机端口发现合并到一个页面：左侧查看已登记 GitHub 项目的部署版本、基线差距与 Compose 服务，右侧查看本机监听端口与 Web 服务。
