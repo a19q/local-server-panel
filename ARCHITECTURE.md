@@ -75,7 +75,7 @@ local-server-Panel/
 #### 主面板（Panel）
 
 - 名称：`Panel`（`client.js`）
-- 职责：固定高度双栏布局。左栏项目卡展示版本、部署提交、落后基线的提交数与部署服务（Compose 全部非 init 服务，含主服务与依赖；chip 可点击定位右栏对应端口），并在项目标题处展示该项目独立的更新时间，提供检查更新、可模糊筛选的基线分支选择、移除项目与更新入口；右栏展示本机端口，支持按服务/进程分组、过滤、仅 Web 服务、打开/复制/两步确认停止；顶栏提供四张统计卡（本地部署、凭证、Web 服务、端口自动刷新），其中端口自动刷新卡展示端口上次更新时间，凭证卡常显 GitHub 匿名 API 剩余额度，点击时打开 DSH 应用设置中的 local-server-panel 页面；添加项目仍使用面板表单。凭证管理组件 `CredentialSettings` 注册在应用设置插槽 `settings.section`，与面板共用匿名额度查询 `GET /credentials/anonymous-rate-limit`；各凭证的令牌额度在测试凭证时通过 `POST /credentials/test` 返回并显示在对应凭证行。
+- 职责：固定高度双栏布局，视口宽于 1024px 时左右并排；视口窄于 1024px（与 DSH 自动隐藏侧栏的阈值一致）时仍为左右布局并互斥展开：展开的一侧占满主宽度，另一侧收缩为 46px 窄条（本地部署在左、本机端口在右）；仅收缩侧渲染折叠按钮，窄条只显示居中的展开箭头、不显示标题文字，点击箭头窄条可切换展开，展开侧标题为普通标题、不带折叠图标。点击部署服务或打开添加表单会自动展开对应列表。左栏项目卡展示版本、部署提交、落后基线的提交数与部署服务（合并 Compose 服务、关联的本地进程和独立容器，点击可定位右栏对应端口），并在项目标题处展示该项目独立的更新时间，提供检查更新、可模糊筛选的基线分支选择、移除项目与更新入口；右栏展示本机端口，支持按服务/进程分组、过滤、仅显示 Web 服务、点击地址标签复制对应地址，以及两步确认停止；顶栏提供四张统计卡（本地部署、凭证、Web 服务、端口自动刷新），容器宽度 ≤900px（完整大卡即将因底部说明文字换行）时仅隐藏 `.lsp-stat-hint`，保持四列卡片布局，其中端口自动刷新卡展示端口上次更新时间，凭证卡常显 GitHub 匿名 API 剩余额度，点击时打开 DSH 应用设置中的 local-server-panel 页面；添加项目仍使用面板表单。凭证管理组件 `CredentialSettings` 注册在应用设置插槽 `settings.section`，与面板共用匿名额度查询 `GET /credentials/anonymous-rate-limit`；各凭证的令牌额度在测试凭证时通过 `POST /credentials/test` 返回并显示在对应凭证行。
 - 技术栈：React hooks、单文件 CSS（以 `<style>` 节点注入）、`fetch`、`AbortController`、localStorage。
 - 部署位置：DSH Web 客户端，注册到 `main` 槽位，key 为 `local-dev-server`。
 - 主要调用方或被调用方：调用 `/api/local-server-panel` 下的项目、凭证与端口接口；使用 DSH 的 `uiWorkspace.pickDirectory()` 选目录、`workspaces.create()` 与 `uiWorkspace.startSession()` 打开更新对话。
@@ -83,7 +83,7 @@ local-server-Panel/
 #### 客户端运行时状态与 i18n
 
 - 名称：`store`、`en` / `zh` 词典
-- 职责：`store` 保存项目快照与加载状态，串行化 mutation 并用 revision 丢弃过期响应；`en` / `zh` 词典覆盖面板全部文案，`locale/` 下的 JSON 只用于插件管理器标题与说明。
+- 职责：`store` 保存项目快照与加载状态，串行化 mutation 并用 revision 丢弃过期响应；`en` / `zh` 词典覆盖面板、设置页与侧栏全部文案（包括匿名额度文案 `cred.anonymousQuota`），`locale/` 下的 JSON 只用于插件管理器标题与说明；`useLocaleRevision` 订阅 DSH locale 变化触发重渲染。
 - 技术栈：原生对象订阅（`subscribe` / `setState`）、React `useEffect`、DSH locale 服务。
 - 部署位置：浏览器内存；展开状态与端口分组模式存入 localStorage。
 - 主要调用方或被调用方：`Panel` 与 `SidebarIcon` 订阅快照；`ctx.locale.register` / `ctx.locale.bind` 提供翻译函数。
@@ -101,10 +101,10 @@ local-server-Panel/
 #### 项目注册表与检查（core.js）
 
 - 名称：`ProjectStore` 及 `inspectLocal`、`fetchLatestInfo`、`fetchCompareInfo` 等
-- 职责：持久化项目配置；首次无数据时从工作目录默认目录及 `~/Desktop/LoopForge` 播种（只接受 `Tencent/LoopForge`）；按项目检查 git 状态（HEAD、分支、describe、tag、remote、dirty、最近提交）、Docker Compose（配置文件查找、`docker compose config/ps`、回退解析、主服务与依赖服务判定）、GitHub 发布/tag/分支/提交比较；计算版本轴（release/tag）与提交轴（基线分支）两类更新结论，并组装项目快照。
+- 职责：持久化项目配置；首次无数据时从工作目录默认目录及 `~/Desktop/LoopForge` 播种（只接受 `Tencent/LoopForge`）；按项目检查 git 状态（HEAD、分支、describe、tag、remote、dirty、最近提交）、Docker Compose（配置文件查找、`docker compose config/ps`、回退解析、主服务与依赖服务判定）、远端发布/tag/分支/提交比较（GitHub REST API 或 GitLab `/api/v4`）；计算版本轴（release/tag）与提交轴（基线分支）两类更新结论，并组装项目快照。
 - 技术栈：Node.js `child_process.execFile`、`fs`、全局 `fetch`（15 秒超时、拒绝跟随重定向）、内存 TTL 缓存。
 - 部署位置：DSH Host 进程内。
-- 主要调用方或被调用方：由 `index.js` 调用；调用本机 `git`、`docker compose`、`docker` 命令与 GitHub REST API；读取 `credentials.js` 提供的令牌。
+- 主要调用方或被调用方：由 `index.js` 调用；调用本机 `git`、`docker compose`、`docker` 命令与 GitHub / GitLab REST API；读取 `credentials.js` 提供的令牌。
 
 #### 端口扫描与进程管理（ports.js）
 
@@ -117,7 +117,7 @@ local-server-Panel/
 #### 凭证存储（credentials.js）
 
 - 名称：`CredentialStore`
-- 职责：维护 `(host, token)` 注册表；规范化主机（仅 HTTPS、拒绝 userinfo/路径/查询/片段）、推导 API 与 Web 基地址；令牌只在本机文件中，`list()` 仅返回元数据；支持环境变量兜底（仅 `github.com`）、错误信息脱敏、最多 20 个主机。
+- 职责：维护 `(host, token)` 注册表；规范化主机（仅 HTTPS、拒绝 userinfo/路径/查询/片段）、推导 API 与 Web 基地址（GitLab 主机为 `https://<host>/api/v4`）；令牌只在本机文件中，`list()` 仅返回元数据；支持环境变量兜底（仅 `github.com`）、错误信息脱敏、最多 20 个主机。
 - 技术栈：Node.js `fs`、URL API。
 - 部署位置：DSH Host 进程内，数据落盘到 `~/.dsh/local-server-panel/credentials.json`。
 - 主要调用方或被调用方：`index.js` 的凭证路由与 `core.js` 的 `tokenFor()`。
@@ -125,10 +125,10 @@ local-server-Panel/
 #### 操作日志（operations.js）
 
 - 名称：`withOperationLog` / `recordOperation` / `withOperationProject`
-- 职责：用 `AsyncLocalStorage` 在一次强制刷新或普通快照请求内收集 git/GitHub 调用条目（时间、方法、URL、状态、耗时、错误），上限 200 条；不在作用域内时记录为空操作。
+- 职责：用 `AsyncLocalStorage` 在一次强制刷新或普通快照请求内收集 git/GitHub/GitLab 调用条目（时间、方法、URL、状态、耗时、错误），上限 200 条；不在作用域内时记录为空操作。
 - 技术栈：Node.js `async_hooks`。
 - 部署位置：DSH Host 进程内，仅随响应返回，不持久化。
-- 主要调用方或被调用方：`core.js` 的 GitHub/git 调用点记录；`index.js` 在项目快照响应中附加 `operations`。
+- 主要调用方或被调用方：`core.js` 的远端 API/git 调用点记录；`index.js` 在项目快照响应中附加 `operations`。
 
 ## 4. 数据存储（Data Stores）
 
@@ -147,14 +147,15 @@ local-server-Panel/
 | 外部系统 | 用途 | 集成方式 | 认证方式 | 关键数据流 |
 | --- | --- | --- | --- | --- |
 | GitHub REST API | 查询最新 release/tag、分支列表、基线分支 HEAD、部署提交与基线的比较结果、令牌额度 | HTTPS `fetch`，15 秒超时，`redirect: 'manual'`，重定向视为失败 | `Authorization: Bearer <token>`；令牌来自 `CredentialStore`，`github.com` 可用 `GITHUB_TOKEN` / `GH_TOKEN` 兜底 | 请求 `repos/{owner}/{repo}/releases/latest`、`/tags?per_page=100`、`/branches?per_page=100`、`/commits?per_page=1&sha=<baseline>`、`/compare/{base}...{head}`、`/rate_limit`；结果写入 TTL 缓存并组装进项目快照 |
-| GitHub 主机寻址 | 支持 github.com、GitHub Enterprise Server、带数据驻留的 GitHub Enterprise Cloud | 由规范化的 `host` 推导 API 基地址 | 同上，令牌只发往保存时指定的主机 | `github.com → api.github.com`；`*.ghe.com → api.<host>`；其他企业主机 → `https://<host>/api/v3` |
-| 本机 git | 读取本地部署版本与提交状态 | `execFile('git', [...])`，参数数组、超时 | 使用本机已有凭证/SSH 配置 | `rev-parse`、`describe --tags --always --dirty`、`tag --points-at HEAD`、`remote get-url origin`、`status --porcelain`、`log -1` |
+| GitLab REST API | 查询最新 release/tag、分支列表、基线分支 HEAD、部署提交与基线的比较结果 | HTTPS `fetch`，15 秒超时，`redirect: 'manual'`，重定向视为失败 | `PRIVATE-TOKEN: <token>`；令牌来自 `CredentialStore`，不使用环境变量兜底 | 请求 `projects/{namespace}%2F{repo}/releases?per_page=1`、`/repository/tags?per_page=100`、`/repository/branches?per_page=100`、`/repository/branches/{branch}`、`/repository/compare?from=<a>&to=<b>`（双向各一次，按 `commits` 长度算 ahead/behind，`compare_timeout` 视为未知）、`/user`（凭证校验）；GitLab 对无权访问的仓库返回 404，因此仓库级 404 只降级为「未找到」 |
+| 主机寻址 | 支持 github.com、GitHub Enterprise Server、带数据驻留的 GitHub Enterprise Cloud、GitLab.com 与自建 GitLab | 由规范化的 `host` 推导 API 基地址；主机名含 `gitlab` 标签（如 `gitlab.com`、`gitlab.example.com`）判定为 GitLab | 同上，令牌只发往保存时指定的主机 | `github.com → api.github.com`；`*.ghe.com → api.<host>`；GitLab 主机 → `https://<host>/api/v4`；其他企业主机 → `https://<host>/api/v3` |
+| 本机 git | 读取工作区版本与提交状态；按本地镜像创建时间用 `git reflog show` 推断历史检出 | `execFile('git', [...])`，参数数组、超时 | 使用本机已有凭证/SSH 配置 | `rev-parse`、`describe --tags --always --dirty`、`tag --points-at HEAD`、`remote get-url origin`、`status --porcelain`、`log -1` |
 | 本机 Docker Compose / Docker | 发现 Compose 服务、运行状态、发布端口与依赖 | `docker compose ... config --format json`、`ps --all --format json`、`docker ps --format`；Compose 不可用时回退解析文件与 `docker ps` | 依赖本机 Docker 权限 | 服务名、镜像、状态、健康、退出码、端口映射、`depends_on`；容器实际端口写入 `ports`，Compose 声明的发布端口写入 `publishedPorts`；主服务地址与依赖服务状态进入快照 |
 | 本机端口工具 | 枚举 TCP 监听端口与进程信息 | `lsof`（失败回退 `ss`）、`ps`，全部带超时 | 依赖本机进程可见性 | 端口、地址、PID、用户、运行时长、命令行、工作目录；与 `docker ps` 映射合并 |
 | 本机 HTTP 服务 | 判断端口是否为 Web 服务 | 向 `127.0.0.1:<port>` 发 `GET /`，先 HTTP 后 HTTPS，550 ms 超时，`rejectUnauthorized: false` | 无 | 状态码、Server 头、页面标题；有应答即标记 `web: true` |
 | DSH 宿主服务 | 路由注册与 UI 集成 | Host：`webServer.register`、可选 `workingDirectory`；Client：`slots`、`locale`、`uiWorkspace`、`workspaces` | 同进程插件上下文 | Host 注册 API 前缀；Client 注册槽位、读取语言、选择目录、创建更新对话 |
 
-除上述本机命令、GitHub API 与本机端口探测外，没有其他外部服务或遥测上报。
+除上述本机命令、GitHub / GitLab API 与本机端口探测外，没有其他外部服务或遥测上报。
 
 ## 6. 部署与基础设施（Deployment & Infrastructure）
 
@@ -211,9 +212,10 @@ local-server-Panel/
 - **bundle patch**：DSH 的插件装配描述，`cordis.patch.yml` 通过 `insert` 条目把本包注册为 host + client 双面插件。
 - **本地部署（deployment）**：登记到面板的一个 GitHub 仓库与其本机检出目录的组合。
 - **基线分支（commitBaseline）**：提交轴比较的基准分支，默认 `main`；用于计算部署提交落后或领先基线多少提交。
-- **部署版本（deployed version）**：从 git tag/describe、Docker 镜像标签或 Compose 标签推断出的当前运行版本。
+- **部署提交**：运行中的 Compose 主服务通过不可变镜像 ID 查询 `docker image inspect`，优先采用镜像 revision，其次解析镜像版本或标签。只有构建上下文属于项目且 Git 远端匹配时才按镜像创建时间推断，并通过 `update.commit.deployedCommitSource = reflog` 和可选的 `deployedBranch` 标记。无法定位时不回退到工作区 `local.commit`。未检测到 Compose 部署时沿用 Git 跟踪。
+- **部署版本（deployed version）**：运行中的 Compose 主服务使用镜像版本或标签，不使用工作区标签替代；非容器部署沿用本地版本识别。
 - **版本轴 / 提交轴**：两种更新判断维度——版本轴比较最新 release/tag，提交轴比较基线分支 HEAD 与部署提交。
-- **部署服务**：项目卡「部署服务」区块展示的 Compose 全部非 init 服务（含主服务与依赖服务），每个服务显示运行状态 chip；点击 chip 在右栏定位对应端口。
+- **部署服务**：项目卡将可选的 Compose 快照与端口扫描的关联结果合并，来源为 compose、process 或 docker。运行中的 Compose 服务优先按容器或端口匹配，其余监听项按 PID 或容器名分组。仅展示失败的 init 服务。缺少 Compose 且未匹配到监听项时显示「未发现运行中的服务」。
 - **依赖服务**：主服务 `depends_on` 指向的 Compose 服务，或其余长驻服务；保存在快照 `running.dependencies` 中。
 - **关联（association）**：端口到项目的映射，原因包括 `cwd`、`compose-port`、`docker`。
 - **凭证（credential）**：按 GitHub 主机保存的一条令牌记录；只在本机存储，不返回页面。

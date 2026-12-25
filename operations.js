@@ -1,7 +1,7 @@
 /**
  * Per-request operation trace for forced refresh requests.
  *
- * GitHub API and git call sites record entries through `recordOperation`.
+ * GitHub / GitLab API and git call sites record entries through `recordOperation`.
  * Outside a `withOperationLog` scope the recorder is a no-op, so ordinary page
  * loads and unit tests keep their existing behaviour.
  */

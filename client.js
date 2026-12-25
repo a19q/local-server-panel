@@ -24,6 +24,9 @@ window.__ModuleLoader__.load({
       { id: 'service', labelKey: 'ports.mode.service', hintKey: 'ports.mode.serviceHint' },
       { id: 'process', labelKey: 'ports.mode.process', hintKey: 'ports.mode.processHint' },
     ]
+    // DSH 在视口窄于 1024px 时自动隐藏侧栏，内容区随之变宽；用同一个阈值
+    // 决定双栏还是上下布局，避免默认窗口下就提前堆叠。
+    const NARROW_VIEWPORT = 1024
 
     // -----------------------------------------------------------------------
     // 运行时词典：面板内的所有文案都从这里取，侧栏 label 也走 locale。
@@ -37,8 +40,6 @@ window.__ModuleLoader__.load({
       'stats.deployments': 'Deployments',
       'stats.deployments.hint': '{count} projects tracked',
       'stats.credentials': 'Credentials',
-      'stats.credentials.anonymous': 'Unauthenticated rate limit {remaining}/{limit}',
-      'stats.credentials.anonymousLimit': 'GitHub anonymous limit: 60/hour',
       'cred.settingsUnavailable': 'Unable to open DSH settings.',
       'stats.web': 'Web services',
       'stats.web.hint': '{web}/{ports} listening ports',
@@ -51,6 +52,7 @@ window.__ModuleLoader__.load({
 
       'deploy.title': 'Deployments',
       'deploy.hint': 'Versions, baselines and services',
+      'deploy.count': '{count} projects',
       'deploy.credentials': 'Credentials',
       'deploy.add': 'Add project',
       'deploy.emptyTitle': 'No local deployments yet',
@@ -82,7 +84,9 @@ window.__ModuleLoader__.load({
       'row.releaseNone': 'No release or tag found',
       'row.deployedCommit': 'Deployed commit',
       'row.commitTag': 'tag {tag}',
-      'row.commitUnknown': 'The deployed version could not be mapped to a commit',
+      'row.workspaceCommit': 'Workspace commit',
+      'row.inferredCommit': 'Inferred from image build time',
+      'row.commitUnknown': 'Deployed commit unknown',
       'row.commitCompareFailed': 'The commits could not be compared',
       'row.baseline': 'Baseline branch',
       'row.branchSearchPlaceholder': 'Filter branches',
@@ -97,7 +101,8 @@ window.__ModuleLoader__.load({
       'row.servicePortHint': 'Show {service} in local ports',
       'row.servicePortNotFound': 'No local listening port matches {service}',
       'row.deploymentServices': 'Deployment services',
-      'row.noDeploymentServices': 'No deployment services',
+      'row.noDeploymentServices': 'No running services detected',
+      'row.localProcess': 'Local process',
       'row.operationSummary': '{count} calls · {last}',
       'row.noOperations': 'No calls recorded',
       'row.operationLogHint': 'GitHub API and git calls made by the last check',
@@ -163,6 +168,7 @@ window.__ModuleLoader__.load({
       'cred.removed': 'Credential removed.',
       'cred.test': 'Test',
       'cred.testing': 'Testing…',
+      'cred.anonymousQuota': 'Unauthenticated rate limit {remaining}/{limit}',
       'cred.testOk': 'Token works · Rate Limit {remaining}/{limit}',
       'cred.testNoLimit': 'Token works.',
       'cred.remove': 'Remove',
@@ -186,7 +192,14 @@ window.__ModuleLoader__.load({
       'error.githubAuth': 'GitHub rejected the token. Check that it is valid and not expired.',
       'error.githubRedirect':
         'GitHub returned a redirect; it was refused to keep the token from leaving the host.',
-      'error.github': 'GitHub check failed.',
+      'error.remoteAuth':
+        'The remote repository service rejected the token. Check that it is valid and not expired.',
+      'error.remoteForbidden':
+        'The remote repository service refused the request. Check that the token has read access to this project.',
+      'error.remoteNotFound': 'GitLab project not found or inaccessible.',
+      'error.remoteRedirect':
+        'The remote repository service returned a redirect; it was refused to keep the token from leaving the host.',
+      'error.github': 'Remote repository service check failed.',
       'error.invalidHost': 'Enter a valid HTTPS host name without a path or embedded credentials.',
       'error.invalidName': 'Enter a valid name (up to 100 characters).',
       'error.nameRequired': 'Enter a name.',
@@ -198,8 +211,6 @@ window.__ModuleLoader__.load({
       'error.store': 'The project store is unavailable.',
       'error.docker': 'The Docker CLI was not found.',
       'error.compose': 'Docker Compose could not read the project.',
-      'error.composeMissing':
-        'No Compose file found. Checked the project root, docker/, deploy/ and deployment/ for compose.yaml, compose.yml, docker-compose.yaml or docker-compose.yml.',
 
       'page.unknownTime': 'not yet',
       'time.justNow': 'just now',
@@ -239,11 +250,13 @@ window.__ModuleLoader__.load({
         'Only services that answer HTTP are shown; click to show every listening port',
       'ports.onlyWebHintOff': 'Every listening port is shown; click to show web services only',
       'ports.filterNote': '{visible} / {total} listening ports shown',
+      'ports.count': '{count} services',
       'ports.groupModeLabel': 'Grouping',
       'ports.groupUnknown': 'Unidentified services',
       'ports.groupUnknownProcess': 'Unknown process',
       'ports.serviceSummary': '{web} web · {count} services',
       'ports.groupCount': '{count}',
+      'ports.listSeparator': ', ',
       'ports.untitledPage': 'Untitled page',
       'ports.noHttpResponse': 'No HTTP response',
       'ports.someProcess': 'process',
@@ -257,11 +270,9 @@ window.__ModuleLoader__.load({
       'ports.emptyFilter': 'No matching services',
       'ports.emptyAllHint': 'Start a local service and it will show up here.',
       'ports.emptyWebHint':
-        'Only openable services are shown. Turn off "Web only" to see the other listening ports.',
+        'Only HTTP and HTTPS services are shown. Turn off "Web only" to see the other listening ports.',
       'ports.emptyFilterHint': 'Clear the filter or switch the grouping mode.',
       'ports.showAll': 'Show all ports',
-      'ports.open': 'Open',
-      'ports.copy': 'Copy',
       'ports.stop': 'Stop',
       'ports.confirmStop': 'Confirm stop',
       'ports.stopping': 'Stopping…',
@@ -289,12 +300,8 @@ window.__ModuleLoader__.load({
       'ports.metaUser': 'User',
       'ports.metaUptime': 'Uptime',
       'ports.metaServer': 'Server',
-      'ports.tooltipOpen': 'Open {url} in the browser',
-      'ports.tooltipCopyUrl': 'Copy {url}',
-      'ports.tooltipCopyPort': 'Copy {text}',
+      'ports.copyAddress': 'Copy {address}',
       'ports.tooltipStop': 'Send SIGTERM to this process',
-      'ports.ariaCopy': 'Copy the address of port {port}',
-      'ports.ariaOpen': 'Open {url} in the browser',
       'ports.ariaStop': 'Stop the process on port {port}',
       'ports.ariaForce': 'Force stop PID {pid}',
       'ports.ariaConfirm': 'Stop PID {pid}',
@@ -309,8 +316,6 @@ window.__ModuleLoader__.load({
       'stats.deployments': '本地部署',
       'stats.deployments.hint': '{count} 个项目正在跟踪',
       'stats.credentials': '凭证',
-      'stats.credentials.anonymous': 'Unauthenticated rate limit {remaining}/{limit}',
-      'stats.credentials.anonymousLimit': 'GitHub 匿名上限 60 次/小时',
       'cred.settingsUnavailable': '当前无法打开 DSH 设置。',
       'stats.web': 'Web 服务',
       'stats.web.hint': '{web}/{ports} 个监听端口',
@@ -323,6 +328,7 @@ window.__ModuleLoader__.load({
 
       'deploy.title': '本地部署',
       'deploy.hint': '版本、基线与部署服务',
+      'deploy.count': '{count} 个项目',
       'deploy.credentials': '凭证',
       'deploy.add': '添加项目',
       'deploy.emptyTitle': '还没有本地部署项目',
@@ -352,7 +358,9 @@ window.__ModuleLoader__.load({
       'row.releaseNone': '仓库没有发布或标签',
       'row.deployedCommit': '部署提交',
       'row.commitTag': '标签 {tag}',
-      'row.commitUnknown': '无法定位部署版本对应的提交',
+      'row.workspaceCommit': '工作区提交',
+      'row.inferredCommit': '按镜像构建时间推断',
+      'row.commitUnknown': '部署提交未知',
       'row.commitCompareFailed': '无法比较提交关系',
       'row.baseline': '基线分支',
       'row.branchSearchPlaceholder': '筛选分支',
@@ -366,7 +374,8 @@ window.__ModuleLoader__.load({
       'row.servicePortHint': '在本地端口中定位 {service} 的端口',
       'row.servicePortNotFound': '本地端口中没有 {service} 对应的监听端口',
       'row.deploymentServices': '部署服务',
-      'row.noDeploymentServices': '无部署服务',
+      'row.noDeploymentServices': '未发现运行中的服务',
+      'row.localProcess': '本地进程',
       'row.operationSummary': '{count} 次调用 · {last}',
       'row.noOperations': '暂无调用记录',
       'row.operationLogHint': '上次检查调用的 GitHub API 和 git 命令',
@@ -431,7 +440,8 @@ window.__ModuleLoader__.load({
       'cred.removed': '凭证已删除。',
       'cred.test': '测试',
       'cred.testing': '测试中…',
-      'cred.testOk': '令牌有效 · Rate Limit {remaining}/{limit}',
+      'cred.anonymousQuota': '未认证请求速率限制 {remaining}/{limit}',
+      'cred.testOk': '令牌有效 · 速率限制 {remaining}/{limit}',
       'cred.testNoLimit': '令牌有效。',
       'cred.remove': '删除',
       'cred.removeConfirm': '删除 {host} 的凭证？',
@@ -452,7 +462,11 @@ window.__ModuleLoader__.load({
       'error.githubNotFound': 'GitHub 仓库不存在或无权限访问。',
       'error.githubAuth': 'GitHub 拒绝了这个令牌，请确认它有效且未过期。',
       'error.githubRedirect': 'GitHub 返回了重定向，为避免令牌离开该主机，请求已拒绝跟随。',
-      'error.github': 'GitHub 检测失败。',
+      'error.remoteAuth': '远程仓库服务拒绝了该令牌，请确认令牌有效且未过期。',
+      'error.remoteForbidden': '远程仓库服务拒绝了该请求，请确认令牌对该项目有读取权限。',
+      'error.remoteNotFound': 'GitLab 项目不存在或无权限访问。',
+      'error.remoteRedirect': '远程仓库服务返回了重定向，为避免令牌离开该主机，请求已拒绝跟随。',
+      'error.github': '远程仓库服务检测失败。',
       'error.invalidHost': '请输入有效的 HTTPS 主机名，不要带路径或内嵌凭据。',
       'error.invalidName': '请输入有效的名称（最多 100 个字符）。',
       'error.nameRequired': '请填写名称。',
@@ -464,8 +478,6 @@ window.__ModuleLoader__.load({
       'error.store': '项目存储不可用。',
       'error.docker': '未找到 Docker 命令。',
       'error.compose': 'Docker Compose 读取项目失败。',
-      'error.composeMissing':
-        '未找到 Compose 文件。已检查项目根目录以及 docker/、deploy/、deployment/ 下的 compose.yaml、compose.yml、docker-compose.yaml、docker-compose.yml。',
 
       'page.unknownTime': '尚未检测',
       'time.justNow': '刚刚',
@@ -503,11 +515,13 @@ window.__ModuleLoader__.load({
       'ports.onlyWebHintOn': '当前只显示能打开的服务，点击显示全部监听端口',
       'ports.onlyWebHintOff': '当前显示全部端口，点击只显示 Web 服务',
       'ports.filterNote': '当前筛选 {visible} / {total} 个监听端口',
+      'ports.count': '{count} 个服务',
       'ports.groupModeLabel': '分组方式',
       'ports.groupUnknown': '未识别服务',
       'ports.groupUnknownProcess': '未知进程',
       'ports.serviceSummary': '{web} 个 Web · {count} 个服务',
       'ports.groupCount': '{count} 个',
+      'ports.listSeparator': '、',
       'ports.untitledPage': '未命名页面',
       'ports.noHttpResponse': '无 HTTP 应答',
       'ports.someProcess': '进程',
@@ -520,11 +534,10 @@ window.__ModuleLoader__.load({
       'ports.emptyWeb': '没有发现 Web 服务',
       'ports.emptyFilter': '没有匹配的服务',
       'ports.emptyAllHint': '启动一个本地服务后，它会出现在这里。',
-      'ports.emptyWebHint': '当前只显示能打开的服务，取消「仅 Web 服务」可查看其余监听端口。',
+      'ports.emptyWebHint':
+        '当前只显示 HTTP 和 HTTPS 服务，取消「仅 Web 服务」可查看其余监听端口。',
       'ports.emptyFilterHint': '试试清空搜索框，或切换分组方式。',
       'ports.showAll': '显示全部端口',
-      'ports.open': '打开',
-      'ports.copy': '复制',
       'ports.stop': '停止',
       'ports.confirmStop': '确认停止',
       'ports.stopping': '停止中…',
@@ -551,12 +564,8 @@ window.__ModuleLoader__.load({
       'ports.metaUser': '用户',
       'ports.metaUptime': '运行',
       'ports.metaServer': 'Server',
-      'ports.tooltipOpen': '在浏览器打开 {url}',
-      'ports.tooltipCopyUrl': '复制 {url}',
-      'ports.tooltipCopyPort': '复制 {text}',
+      'ports.copyAddress': '复制 {address}',
       'ports.tooltipStop': '向该进程发送 SIGTERM',
-      'ports.ariaCopy': '复制端口 {port} 的地址',
-      'ports.ariaOpen': '在浏览器打开 {url}',
       'ports.ariaStop': '停止端口 {port} 的进程',
       'ports.ariaForce': '强制结束 PID {pid}',
       'ports.ariaConfirm': '停止 PID {pid}',
@@ -662,7 +671,8 @@ window.__ModuleLoader__.load({
 
     function errorText(t, error) {
       const code = error?.code
-      if (code === 'network' || code === 'github_network') return t('error.network')
+      if (code === 'network' || code === 'github_network' || code === 'gitlab_network')
+        return t('error.network')
       if (code === 'timeout') return t('error.timeout')
       if (code === 'invalid_repo') return t('form.repoInvalid')
       if (code === 'invalid_path') return t('form.pathMissing')
@@ -671,6 +681,10 @@ window.__ModuleLoader__.load({
       if (code === 'github_not_found') return t('error.githubNotFound')
       if (code === 'github_auth') return t('error.githubAuth')
       if (code === 'github_redirect') return t('error.githubRedirect')
+      if (code === 'gitlab_not_found') return t('error.remoteNotFound')
+      if (code === 'gitlab_forbidden') return t('error.remoteForbidden')
+      if (code === 'gitlab_auth') return t('error.remoteAuth')
+      if (code === 'gitlab_redirect') return t('error.remoteRedirect')
       if (code === 'store_unavailable') return t('error.store')
       if (code === 'docker_missing') return t('error.docker')
       if (code === 'invalid_host') return t('error.invalidHost')
@@ -681,9 +695,8 @@ window.__ModuleLoader__.load({
       if (code === 'credentials_unavailable') return t('error.credentials')
       if (code === 'credential_limit') return t('error.credentialLimit')
       if (code === 'not_found' || code?.startsWith?.('http_404')) return t('error.notFound')
-      if (code === 'compose_missing') return t('error.composeMissing')
       if (code?.startsWith?.('compose_')) return t('error.compose')
-      if (code?.startsWith?.('github_')) return t('error.github')
+      if (code?.startsWith?.('github_') || code?.startsWith?.('gitlab_')) return t('error.github')
       return error?.message || t('error.generic')
     }
 
@@ -815,6 +828,21 @@ window.__ModuleLoader__.load({
       }, [client])
     }
 
+    /** True while the viewport is narrow enough for DSH to hide the sidebar. */
+    function useNarrowViewport() {
+      const [narrow, setNarrow] = React.useState(
+        () => typeof window !== 'undefined' && window.innerWidth < NARROW_VIEWPORT,
+      )
+      React.useEffect(() => {
+        if (typeof window === 'undefined') return undefined
+        const update = () => setNarrow(window.innerWidth < NARROW_VIEWPORT)
+        update()
+        window.addEventListener('resize', update)
+        return () => window.removeEventListener('resize', update)
+      }, [])
+      return narrow
+    }
+
     // -----------------------------------------------------------------------
     // 展示格式化
     // -----------------------------------------------------------------------
@@ -864,13 +892,16 @@ window.__ModuleLoader__.load({
 
     function operationDetail(entry) {
       if (!entry) return ''
-      if (entry.kind !== 'github') return operationText(entry)
+      if (entry.kind !== 'github' && entry.kind !== 'gitlab') return operationText(entry)
       const method = entry.method ?? 'GET'
-      const headers = [
-        'Accept: application/vnd.github+json',
-        'User-Agent: DSH-Deployment-Manager/1.0',
-        'X-GitHub-Api-Version: 2022-11-28',
-      ]
+      const gitlab = entry.kind === 'gitlab'
+      const headers = gitlab
+        ? ['Accept: application/json', 'User-Agent: DSH-Deployment-Manager/1.0']
+        : [
+            'Accept: application/vnd.github+json',
+            'User-Agent: DSH-Deployment-Manager/1.0',
+            'X-GitHub-Api-Version: 2022-11-28',
+          ]
       const credential = entry.credential
       let authHeader = null
       if (credential?.source === 'credential') {
@@ -878,8 +909,10 @@ window.__ModuleLoader__.load({
           typeof credential.name === 'string' && credential.name.trim()
             ? credential.name.trim()
             : credential.host || 'credential'
-        authHeader = `  -H ${shellQuote(`Authorization: Bearer ${name}`)}`
-      } else if (credential?.source === 'environment') {
+        authHeader = gitlab
+          ? `  -H ${shellQuote(`PRIVATE-TOKEN: ${name}`)}`
+          : `  -H ${shellQuote(`Authorization: Bearer ${name}`)}`
+      } else if (credential?.source === 'environment' && !gitlab) {
         const variable = credential.variable || 'GITHUB_TOKEN'
         authHeader = `  -H "Authorization: Bearer $${variable}"`
       }
@@ -925,6 +958,9 @@ window.__ModuleLoader__.load({
       if (latest.error) return { kind: 'check-failed', text: t('row.checkFailed'), tone: 'error' }
       if (isUpdateAvailable(project)) {
         return { kind: 'update', text: t('row.updateAvailable'), tone: 'warn' }
+      }
+      if (project.update?.commit?.deployedUnresolved) {
+        return { kind: 'unknown', text: t('row.commitUnknown'), tone: 'idle' }
       }
       if (
         local.version &&
@@ -997,6 +1033,21 @@ window.__ModuleLoader__.load({
       return t('row.releaseNone')
     }
 
+    function deploymentNote(commit, t) {
+      if (commit.deployedCommitSource !== 'reflog') return ''
+      return [commit.deployedBranch, t('row.inferredCommit')].filter(Boolean).join(' · ')
+    }
+
+    function workspaceCommit(local, commit) {
+      if (
+        !local.commitShort ||
+        !commit.deployedCommitSource ||
+        commit.deployedCommitSource === 'git'
+      )
+        return ''
+      return [local.branch, local.commitShort].filter(Boolean).join('@')
+    }
+
     function buildUpdatePrompt(project, t) {
       const local = project.local ?? {}
       const update = project.update ?? {}
@@ -1013,8 +1064,10 @@ window.__ModuleLoader__.load({
         '',
         `- ${t('prompt.repo')}: ${project.repoUrl}`,
         `- ${t('prompt.path')}: ${project.localPath}`,
-        `- ${t('prompt.deployed')}: ${deployed}`,
+        `- ${t('prompt.deployed')}: ${[deployed, deploymentNote(commit, t)].filter(Boolean).join(' · ')}`,
       ]
+      const workspace = workspaceCommit(local, commit)
+      if (workspace) lines.push(`- ${t('row.workspaceCommit')}: ${workspace}`)
       if (release.available) {
         lines.push(
           `- ${t('prompt.releaseTarget')}: ${fmt(t('prompt.targetRelease'), { version: release.latestVersion || '' })}`,
@@ -1108,53 +1161,74 @@ window.__ModuleLoader__.load({
         .map(host => formatHostPort(host, item.port))
     }
 
-    function portCopyText(item) {
-      return portUrls(item)[0] ?? portEndpoints(item)[0] ?? `localhost:${item?.port ?? ''}`
-    }
-
-    /** 部署服务的发布端口：优先容器实际映射，其次 Compose 配置里的声明。 */
-    function servicePublishedPorts(service) {
-      const ports = []
-      const add = entry => {
-        const published = Number(entry && typeof entry === 'object' ? entry.published : entry)
-        if (!Number.isInteger(published) || published <= 0 || published > 65535) return
-        if (ports.some(port => port.published === published)) return
-        const target = Number(entry && typeof entry === 'object' ? entry.target : Number.NaN)
-        ports.push({ published, target: Number.isInteger(target) ? target : null })
+    /** Compose 快照只选取一个容器，精确匹配后再检查同组副本。 */
+    function composeServiceFor(services, item) {
+      const container = item.docker?.container
+      if (container) {
+        const exact = services.find(service => service.containerName === container)
+        if (exact) return exact
       }
-      for (const entry of Array.isArray(service?.ports) ? service.ports : []) add(entry)
-      for (const entry of Array.isArray(service?.publishedPorts) ? service.publishedPorts : [])
-        add(entry)
-      return ports
-    }
-
-    /** Docker 容器名是否属于该 Compose 服务：容器名精确匹配或去掉副本序号后按服务名后缀匹配。 */
-    function containerMatchesService(container, service) {
-      if (typeof container !== 'string' || container.trim() === '') return false
-      const name = typeof service?.name === 'string' ? service.name : ''
-      if (service?.containerName && container === service.containerName) return true
-      if (name === '') return false
-      const cleaned = container.trim().replace(/[-_.]\d+$/, '')
-      return cleaned === name || cleaned.endsWith(`-${name}`) || cleaned.endsWith(`_${name}`)
-    }
-
-    /** 端口是否关联到指定项目（来自 /ports 响应的 associations）。 */
-    function portBelongsToProject(port, projectId, associations) {
-      const entry = associations instanceof Map ? associations.get(Number(port)) : null
-      return Boolean(
-        entry && entry.projectId !== null && String(entry.projectId) === String(projectId),
-      )
-    }
-
-    /** 部署服务在本机端口中的匹配：发布端口号相同，或 Docker 容器名一致。 */
-    function serviceLocalPorts(service, projectId, portServices, associations) {
-      const published = new Set(servicePublishedPorts(service).map(port => port.published))
-      return (Array.isArray(portServices) ? portServices : []).filter(item => {
-        if (!portBelongsToProject(item?.port, projectId, associations)) return false
-        const port = Number(item?.port)
-        if (Number.isInteger(port) && published.has(port)) return true
-        return containerMatchesService(item?.docker?.container, service)
+      return services.find(service => {
+        if (container && service.containerName) {
+          return (
+            container.replace(/[-_.]\d+$/, '') === service.containerName.replace(/[-_.]\d+$/, '')
+          )
+        }
+        const ports = service.ports?.length ? service.ports : service.publishedPorts
+        return ports?.some(port => Number(port.published ?? port) === item.port)
       })
+    }
+
+    /** 在项目卡中合并 Compose 快照与本次扫描的监听项。 */
+    function deploymentServicesFor(project, listeners) {
+      const configured = (project.services ?? []).map(service => ({
+        ...service,
+        key: 'compose:' + service.name,
+        listeners: [],
+      }))
+      const discovered = new Map()
+      const running = configured.filter(service => service.state === 'running')
+      const activePorts = new Set()
+      for (const item of listeners) {
+        activePorts.add(item.port)
+        const container = item.docker?.container
+        const compose = composeServiceFor(running, item)
+        if (compose) {
+          compose.listeners.push(item)
+          continue
+        }
+
+        // Docker 代理进程可能同时转发多个容器，只有本地进程才按 PID 分组。
+        const key = container
+          ? 'docker:' + container
+          : 'process:' + (item.pid || 'port-' + item.port)
+        if (!discovered.has(key)) {
+          const image = item.docker?.image?.split('/').pop().split(/[:@]/)[0]
+          const name = container
+            ? image || container
+            : projectName(item.cwd) || item.process || project.name
+          discovered.set(key, {
+            key,
+            name,
+            source: container ? 'docker' : 'process',
+            state: 'running',
+            listeners: [],
+          })
+        }
+        discovered.get(key).listeners.push(item)
+      }
+
+      const services = configured.filter(service => {
+        if (service.kind === 'init') return service.failed
+        // 声明端口由本地服务接管时，避免再显示同一端口的「未创建」占位项。
+        if (service.state === 'missing') {
+          return !service.publishedPorts?.some(port =>
+            activePorts.has(Number(port.published ?? port)),
+          )
+        }
+        return true
+      })
+      return services.concat([...discovered.values()])
     }
 
     function firstSegment(title) {
@@ -1201,10 +1275,13 @@ window.__ModuleLoader__.load({
       return null
     }
 
-    function processSummary(items) {
+    function processSummary(items, t) {
       const names = [...new Set(items.map(item => item.process).filter(name => name !== ''))]
       if (names.length === 0) return ''
-      return names.slice(0, 2).join('、') + (names.length > 2 ? ` +${names.length - 2}` : '')
+      return (
+        names.slice(0, 2).join(t('ports.listSeparator')) +
+        (names.length > 2 ? ` +${names.length - 2}` : '')
+      )
     }
 
     function serviceSummary(items, t) {
@@ -1243,7 +1320,7 @@ window.__ModuleLoader__.load({
           meta = serviceSummary(groupItems, t)
         } else {
           label = key === UNKNOWN_SERVICE ? t('ports.groupUnknown') : key
-          meta = processSummary(groupItems)
+          meta = processSummary(groupItems, t)
         }
         groups.push({ key, label, meta, items: groupItems })
       }
@@ -1652,6 +1729,10 @@ window.__ModuleLoader__.load({
           maxHeight,
           top: undefined,
           bottom: Math.max(margin, rootRect.bottom - rect.top + 4),
+          originX: Math.round(
+            Math.min(Math.max(rect.left + rect.width / 2 - rootRect.left - left, 0), width),
+          ),
+          originY: 'calc(100% + 6px)',
         }
       }
       return {
@@ -1660,6 +1741,10 @@ window.__ModuleLoader__.load({
         maxHeight,
         top: rect.bottom - rootRect.top + 4,
         bottom: undefined,
+        originX: Math.round(
+          Math.min(Math.max(rect.left + rect.width / 2 - rootRect.left - left, 0), width),
+        ),
+        originY: '-6px',
       }
     }
 
@@ -1675,7 +1760,7 @@ window.__ModuleLoader__.load({
           pending = true
           const result = await requestData('credentials/anonymous-rate-limit').catch(() => null)
           pending = false
-          if (!disposed && result) setQuota(result)
+          if (!disposed) setQuota(result)
         }
         void refresh()
         const timer = window.setInterval(refresh, 60_000)
@@ -1686,11 +1771,15 @@ window.__ModuleLoader__.load({
           document.removeEventListener('visibilitychange', refresh)
         }
       }, [active])
-      const hasQuota = Number.isFinite(quota?.remaining) && Number.isFinite(quota?.limit)
-      const text = hasQuota
-        ? fmt(t('stats.credentials.anonymous'), quota)
-        : t('stats.credentials.anonymousLimit')
-      return h('span', { className: 'lsp-quota' }, text)
+      if (!Number.isFinite(quota?.remaining) || !Number.isFinite(quota?.limit)) return null
+      return h(
+        'span',
+        { className: 'lsp-quota' },
+        fmt(t('cred.anonymousQuota'), {
+          remaining: quota.remaining,
+          limit: quota.limit,
+        }),
+      )
     }
 
     const credentialsStore = {
@@ -1988,7 +2077,9 @@ window.__ModuleLoader__.load({
                               'button',
                               {
                                 type: 'button',
-                                className: 'lsp-btn lsp-btn--ghost lsp-btn--small',
+                                className: testing
+                                  ? 'lsp-btn lsp-btn--ghost lsp-btn--small lsp-beam'
+                                  : 'lsp-btn lsp-btn--ghost lsp-btn--small',
                                 disabled: testing,
                                 onClick: () => testCredential(entry.host),
                               },
@@ -2214,9 +2305,14 @@ window.__ModuleLoader__.load({
       const branchPickerRef = useRef(null)
       const branchAnchorRef = useRef(null)
       const rootRef = useRef(null)
+      // 窄视口上下布局时，两个列表互斥展开：'deploy' 或 'ports'。
+      const narrow = useNarrowViewport()
+      const [expandedSection, setExpandedSection] = useState('deploy')
 
       // --- 添加项目 / 凭证 -------------------------------------------------
       const [formOpen, setFormOpen] = useState(false)
+      // 动态岛展开起点：按钮宽度与展开后的弹层宽度，用于宽度先行、高度后跟。
+      const [formOrigin, setFormOrigin] = useState({ trigger: 120, popover: 430 })
       const [repoUrl, setRepoUrl] = useState('')
       const [localPath, setLocalPath] = useState('')
       const [formError, setFormError] = useState(null)
@@ -2226,6 +2322,13 @@ window.__ModuleLoader__.load({
       const { credentialsData, loadCredentials } = useCredentials(t, panelActive)
       const deployHeadRef = useRef(null)
       const popoverRef = useRef(null)
+
+      // --- 液态融合 / 果冻反馈 ----------------------------------------------
+      const [morphKey, setMorphKey] = useState('')
+      const confirmKeyRef = useRef('')
+      const morphTimer = useRef(null)
+      const [copiedAddress, setCopiedAddress] = useState('')
+      const copiedTimer = useRef(null)
 
       // --- Toast -----------------------------------------------------------
       const flash = useCallback((text, kind) => {
@@ -2241,6 +2344,8 @@ window.__ModuleLoader__.load({
         () => () => {
           if (toastTimer.current !== null) window.clearTimeout(toastTimer.current)
           if (confirmTimer.current !== null) window.clearTimeout(confirmTimer.current)
+          if (morphTimer.current !== null) window.clearTimeout(morphTimer.current)
+          if (copiedTimer.current !== null) window.clearTimeout(copiedTimer.current)
         },
         [],
       )
@@ -2339,25 +2444,50 @@ window.__ModuleLoader__.load({
       }, [mode])
 
       // --- 停止确认 --------------------------------------------------------
+      // 取消时让「停止」按钮以弹性收回动画重新出现，与分裂动画配对。
+      const playMorphBack = useCallback(key => {
+        if (morphTimer.current !== null) window.clearTimeout(morphTimer.current)
+        setMorphKey(key)
+        morphTimer.current = window.setTimeout(() => {
+          morphTimer.current = null
+          setMorphKey('')
+        }, 340)
+      }, [])
+
       const clearConfirm = useCallback(() => {
         if (confirmTimer.current !== null) {
           window.clearTimeout(confirmTimer.current)
           confirmTimer.current = null
         }
+        const previous = confirmKeyRef.current
+        confirmKeyRef.current = ''
         setConfirmKey('')
         setForceKey('')
-      }, [])
+        if (previous) playMorphBack(previous)
+      }, [playMorphBack])
 
-      const armConfirm = useCallback(key => {
-        if (confirmTimer.current !== null) window.clearTimeout(confirmTimer.current)
-        setConfirmKey(key)
-        setForceKey('')
-        // 3 秒内没有再次点击就自动取消，避免误停。
-        confirmTimer.current = window.setTimeout(() => {
-          confirmTimer.current = null
-          setConfirmKey('')
-        }, CONFIRM_MS)
-      }, [])
+      const armConfirm = useCallback(
+        key => {
+          if (confirmTimer.current !== null) window.clearTimeout(confirmTimer.current)
+          if (morphTimer.current !== null) {
+            window.clearTimeout(morphTimer.current)
+            morphTimer.current = null
+          }
+          confirmKeyRef.current = key
+          setMorphKey('')
+          setConfirmKey(key)
+          setForceKey('')
+          // 3 秒内没有再次点击就自动取消，避免误停。
+          confirmTimer.current = window.setTimeout(() => {
+            confirmTimer.current = null
+            const previous = confirmKeyRef.current
+            confirmKeyRef.current = ''
+            setConfirmKey('')
+            if (previous) playMorphBack(previous)
+          }, CONFIRM_MS)
+        },
+        [playMorphBack],
+      )
 
       useEffect(() => {
         if (confirmKey === '' && forceKey === '') return undefined
@@ -2447,8 +2577,19 @@ window.__ModuleLoader__.load({
       }, [])
 
       const openForm = useCallback(() => {
+        const head = deployHeadRef.current
+        const trigger = head?.querySelector?.('.lsp-panel-trigger')
+        const triggerWidth = trigger?.getBoundingClientRect?.().width || 120
+        const headWidth = head?.getBoundingClientRect?.().width || 480
+        const popoverWidth = Math.min(430, Math.max(220, headWidth - 24))
+        setFormOrigin({
+          trigger: Math.round(triggerWidth),
+          popover: Math.round(popoverWidth),
+        })
         setFormOpen(true)
         setFormError(null)
+        // 窄视口下端口列表展开时，添加表单藏在收起的部署区里，需要同时展开它。
+        setExpandedSection('deploy')
       }, [])
 
       const closeForm = useCallback(() => {
@@ -2490,13 +2631,14 @@ window.__ModuleLoader__.load({
           try {
             await store.addProject({ repoUrl: repo, localPath: directory })
             closeForm()
+            void loadPorts(true).catch(() => {})
           } catch (error) {
             setFormError(errorText(t, error))
           } finally {
             setSubmitting(false)
           }
         },
-        [closeForm, localPath, repoUrl, submitting, t],
+        [closeForm, loadPorts, localPath, repoUrl, submitting, t],
       )
 
       const refreshOne = useCallback(
@@ -2670,24 +2812,36 @@ window.__ModuleLoader__.load({
         }
       }, [formOpen, closeForm])
 
+      // 表单弹层常驻挂载以保证展开/收起时内容连续，打开时手动聚焦输入框。
+      useEffect(() => {
+        if (!formOpen) return undefined
+        const frame = window.requestAnimationFrame(() => {
+          const input = popoverRef.current?.querySelector('input')
+          if (input && typeof input.focus === 'function') input.focus()
+        })
+        return () => window.cancelAnimationFrame(frame)
+      }, [formOpen])
+
       // --- 端口：复制 / 停止 ----------------------------------------------
-      const copy = useCallback(
-        item => {
-          const text = portCopyText(item)
-          const clip = typeof navigator !== 'undefined' ? navigator.clipboard : undefined
-          if (clip === undefined) {
+      const copyPortAddress = useCallback(
+        async text => {
+          const clip = navigator.clipboard
+          if (typeof clip?.writeText !== 'function') {
             flash(t('ports.noClipboard'), 'error')
             return
           }
-          const writing = clip.writeText(text)
-          if (writing === undefined || typeof writing.then !== 'function') {
+          try {
+            await clip.writeText(text)
             flash(fmt(t('ports.copyDone'), { text }))
-            return
+            setCopiedAddress(text)
+            if (copiedTimer.current !== null) window.clearTimeout(copiedTimer.current)
+            copiedTimer.current = window.setTimeout(() => {
+              copiedTimer.current = null
+              setCopiedAddress('')
+            }, 900)
+          } catch {
+            flash(t('ports.copyFail'), 'error')
           }
-          writing.then(
-            () => flash(fmt(t('ports.copyDone'), { text })),
-            () => flash(t('ports.copyFail'), 'error'),
-          )
         },
         [flash, t],
       )
@@ -2740,15 +2894,16 @@ window.__ModuleLoader__.load({
         const local = project.local ?? {}
         const latest = project.latest ?? {}
         const update = project.update ?? {}
-        const projectServices = Array.isArray(project.services) ? project.services : []
         const errors = (Array.isArray(project.errors) ? project.errors : []).filter(
           error => error.scope === 'path' || error.scope === 'compose',
         )
-        const deploymentServices = projectServices.filter(
-          service => service.kind !== 'init' || service.failed,
+        const deploymentServices = deploymentServicesFor(
+          project,
+          projectListeners.get(project.id) ?? [],
         )
         const pending = pendingUpdateId === project.id
         const checking = checkingId === project.id
+        const beaming = checking || pending
         const removing = removingId === project.id
         const confirmRemove = confirmRemoveId === idKey
 
@@ -2853,13 +3008,25 @@ window.__ModuleLoader__.load({
             )
           : h('span', { className: 'lsp-emptyvalue' }, '—')
 
+        const serviceSources = {
+          compose: 'Compose',
+          docker: 'Docker',
+          process: t('row.localProcess'),
+        }
+        const emptyServices = {
+          loading: 'ports.loading',
+          error: 'ports.scanError',
+          ready: 'row.noDeploymentServices',
+        }
         const deploymentServiceContent =
           deploymentServices.length > 0
             ? h(
                 'div',
                 { className: 'lsp-dep-list' },
                 deploymentServices.map(service => {
-                  const focusKey = `${project.id}:${service.name}`
+                  const focusKey = project.id + ':' + service.key
+                  const portText = service.listeners.map(item => ':' + item.port).join(' ')
+                  const label = service.listeners[0]?.docker?.container || service.name
                   const focused = portFocus !== null && portFocus.key === focusKey
                   return h(
                     'button',
@@ -2868,10 +3035,10 @@ window.__ModuleLoader__.load({
                       className: focused
                         ? 'lsp-dep-chip lsp-dep-chip--button lsp-dep-chip--active'
                         : 'lsp-dep-chip lsp-dep-chip--button',
-                      key: service.name,
-                      title: fmt(t('row.servicePortHint'), { service: service.name || '' }),
+                      key: service.key,
+                      title: fmt(t('row.servicePortHint'), { service: label }),
                       'aria-pressed': focused ? 'true' : 'false',
-                      onClick: () => locateServicePorts(project, service),
+                      onClick: () => locateServicePorts(focusKey, service),
                     },
                     h(StateDot, {
                       state: service.state,
@@ -2880,11 +3047,18 @@ window.__ModuleLoader__.load({
                       health: service.health,
                     }),
                     h('span', { className: 'lsp-dep-name' }, service.name),
-                    h('span', { className: 'lsp-dep-state' }, serviceStateText(service, t)),
+                    portText && h('span', { className: 'lsp-dep-ports' }, portText),
+                    h(
+                      'span',
+                      { className: 'lsp-dep-state' },
+                      serviceSources[service.source ?? 'compose'],
+                      ' · ',
+                      serviceStateText(service, t),
+                    ),
                   )
                 }),
               )
-            : h('span', { className: 'lsp-emptyvalue' }, t('row.noDeploymentServices'))
+            : h('span', { className: 'lsp-emptyvalue' }, t(emptyServices[portsStatus]))
 
         const release = update.release ?? {}
         const releaseStatusText = latest.error ? t('row.checkFailed') : releaseStateText(update, t)
@@ -2910,7 +3084,7 @@ window.__ModuleLoader__.load({
 
         const versionBand = h(
           'div',
-          { className: 'lsp-band' },
+          { className: 'lsp-band lsp-band--version' },
           versionBlock(
             t('row.currentVersion'),
             versionText(local.version, t),
@@ -2929,6 +3103,8 @@ window.__ModuleLoader__.load({
 
         const commit = update.commit ?? {}
         const relationText = commitRelationText(update, t)
+        const note = deploymentNote(commit, t)
+        const workspace = workspaceCommit(local, commit)
         const hasCommitInfo = Boolean(
           commit.deployedCommitShort || commit.deployedUnresolved || commit.baseline,
         )
@@ -3076,6 +3252,7 @@ window.__ModuleLoader__.load({
                     'div',
                     { className: 'lsp-block-line' },
                     h('span', { className: 'lsp-mono' }, commit.deployedCommitShort || '—'),
+                    note ? h('span', { className: 'lsp-muted' }, note) : null,
                     commit.deployedTag
                       ? h(
                           'span',
@@ -3093,6 +3270,14 @@ window.__ModuleLoader__.load({
                         )
                       : null,
                   ),
+                  workspace
+                    ? h(
+                        'div',
+                        { className: 'lsp-block-line' },
+                        h('span', { className: 'lsp-block-label' }, t('row.workspaceCommit')),
+                        h('span', { className: 'lsp-mono' }, workspace),
+                      )
+                    : null,
                 ),
                 baselineCell,
               )
@@ -3118,9 +3303,7 @@ window.__ModuleLoader__.load({
                   h(
                     'div',
                     { key: `${error.scope || 'error'}-${index}` },
-                    error.code === 'compose_missing'
-                      ? t('error.composeMissing')
-                      : `${error.scope === 'path' ? t('row.pathMissing') : t('row.localError')}: ${error.message || error.code || ''}`,
+                    `${error.scope === 'path' ? t('row.pathMissing') : t('row.localError')}: ${error.message || error.code || ''}`,
                   ),
                 ),
               )
@@ -3137,7 +3320,7 @@ window.__ModuleLoader__.load({
           ? h(
               'span',
               {
-                className: 'lsp-oplog-toggle lsp-oplog-toggle--loading',
+                className: 'lsp-oplog-toggle lsp-oplog-toggle--loading lsp-beam',
                 role: 'status',
                 'aria-busy': 'true',
               },
@@ -3265,7 +3448,7 @@ window.__ModuleLoader__.load({
         return h(
           'article',
           {
-            className: 'lsp-project',
+            className: beaming ? 'lsp-project lsp-project--beam' : 'lsp-project',
             key: project.id,
           },
           h('div', { className: 'lsp-project-head' }, headMain, projectSide),
@@ -3297,102 +3480,100 @@ window.__ModuleLoader__.load({
       }
 
       // --- 添加项目表单 ----------------------------------------------------
-      const form = formOpen
-        ? h(
-            'form',
-            { className: 'lsp-form', onSubmit: submit },
+      // 始终挂载表单：展开/收起动画期间内容保持连续，收起时由 inert 阻止交互。
+      const form = h(
+        'form',
+        { className: 'lsp-form', onSubmit: submit },
+        h(
+          'div',
+          { className: 'lsp-popover-head' },
+          h(
+            'div',
+            { className: 'lsp-popover-heading' },
+            h('h2', { className: 'lsp-form-title' }, t('form.title')),
+          ),
+          h(
+            'button',
+            {
+              type: 'button',
+              className: 'lsp-popover-close',
+              'aria-label': t('panel.close'),
+              title: t('panel.close'),
+              onClick: closeForm,
+            },
+            h(CloseIcon),
+          ),
+        ),
+        h(
+          'div',
+          { className: 'lsp-form-grid' },
+          h(
+            'label',
+            { className: 'lsp-field' },
+            h('span', null, t('form.repoLabel')),
+            h('input', {
+              type: 'text',
+              inputMode: 'url',
+              autoCapitalize: 'none',
+              autoCorrect: 'off',
+              value: repoUrl,
+              placeholder: t('form.repoPlaceholder'),
+              spellCheck: false,
+              onChange: event => setRepoUrl(event.target.value),
+            }),
+          ),
+          h(
+            'label',
+            { className: 'lsp-field' },
+            h('span', null, t('form.pathLabel')),
             h(
               'div',
-              { className: 'lsp-popover-head' },
-              h(
-                'div',
-                { className: 'lsp-popover-heading' },
-                h('h2', { className: 'lsp-form-title' }, t('form.title')),
-              ),
-              h(
-                'button',
-                {
-                  type: 'button',
-                  className: 'lsp-popover-close',
-                  'aria-label': t('panel.close'),
-                  title: t('panel.close'),
-                  onClick: closeForm,
-                },
-                h(CloseIcon),
-              ),
-            ),
-            h(
-              'div',
-              { className: 'lsp-form-grid' },
-              h(
-                'label',
-                { className: 'lsp-field' },
-                h('span', null, t('form.repoLabel')),
-                h('input', {
-                  type: 'text',
-                  inputMode: 'url',
-                  autoCapitalize: 'none',
-                  autoCorrect: 'off',
-                  value: repoUrl,
-                  placeholder: t('form.repoPlaceholder'),
-                  autoFocus: true,
-                  spellCheck: false,
-                  onChange: event => setRepoUrl(event.target.value),
-                }),
-              ),
-              h(
-                'label',
-                { className: 'lsp-field' },
-                h('span', null, t('form.pathLabel')),
-                h(
-                  'div',
-                  { className: 'lsp-field-row' },
-                  h('input', {
-                    type: 'text',
-                    value: localPath,
-                    placeholder: t('form.pathPlaceholder'),
-                    spellCheck: false,
-                    onChange: event => setLocalPath(event.target.value),
-                  }),
-                  h(
-                    'button',
-                    {
-                      type: 'button',
-                      className: 'lsp-btn lsp-btn--ghost',
-                      disabled: picking,
-                      onClick: pickDirectory,
-                    },
-                    picking ? t('form.picking') : t('form.pick'),
-                  ),
-                ),
-              ),
-            ),
-            h('p', { className: 'lsp-hint' }, t('form.pathHint')),
-            formError ? h('p', { className: 'lsp-form-error', role: 'alert' }, formError) : null,
-            h(
-              'div',
-              { className: 'lsp-form-actions' },
+              { className: 'lsp-field-row' },
+              h('input', {
+                type: 'text',
+                value: localPath,
+                placeholder: t('form.pathPlaceholder'),
+                spellCheck: false,
+                onChange: event => setLocalPath(event.target.value),
+              }),
               h(
                 'button',
                 {
                   type: 'button',
                   className: 'lsp-btn lsp-btn--ghost',
-                  onClick: closeForm,
+                  disabled: picking,
+                  onClick: pickDirectory,
                 },
-                t('form.cancel'),
-              ),
-              h(
-                'button',
-                {
-                  type: 'submit',
-                  className: 'lsp-btn lsp-btn--primary',
-                  disabled: submitting,
-                },
-                submitting ? t('form.adding') : t('form.submit'),
+                picking ? t('form.picking') : t('form.pick'),
               ),
             ),
-          )
-        : null
+          ),
+        ),
+        h('p', { className: 'lsp-hint' }, t('form.pathHint')),
+        formError ? h('p', { className: 'lsp-form-error', role: 'alert' }, formError) : null,
+        h(
+          'div',
+          { className: 'lsp-form-actions' },
+          h(
+            'button',
+            {
+              type: 'button',
+              className: 'lsp-btn lsp-btn--ghost',
+              onClick: closeForm,
+            },
+            t('form.cancel'),
+          ),
+          h(
+            'button',
+            {
+              type: 'submit',
+              className: 'lsp-btn lsp-btn--primary',
+              disabled: submitting,
+            },
+            submitting ? t('form.adding') : t('form.submit'),
+          ),
+        ),
+      )
 
       const scanPorts = useCallback(async () => {
         setPortsScanning(true)
@@ -3438,26 +3619,28 @@ window.__ModuleLoader__.load({
       )
       const searching = query.trim() !== ''
 
-      const portAssociations = useMemo(() => {
-        const map = new Map()
-        for (const entry of Array.isArray(ports?.associations) ? ports.associations : []) {
-          const port = Number(entry?.port)
-          if (Number.isInteger(port) && port > 0) map.set(port, entry)
+      const projectListeners = useMemo(() => {
+        const owners = new Map(ports?.associations?.map(entry => [entry.port, entry.projectId]))
+        const byProject = new Map()
+        for (const item of ports?.services ?? []) {
+          const id = owners.get(item.port)
+          if (id == null) continue
+          if (!byProject.has(id)) byProject.set(id, [])
+          byProject.get(id).push(item)
         }
-        return map
+        return byProject
       }, [ports])
 
       /**
        * 点击部署服务 chip：右栏切到「按服务」分组，展开命中分组、高亮并滚动到
        * 与该服务匹配的本机端口；再次点击同一服务取消定位。
        */
-      const locateServicePorts = (project, service) => {
-        const key = `${project?.id}:${service?.name}`
+      const locateServicePorts = (key, service) => {
         if (portFocus !== null && portFocus.key === key) {
           setPortFocus(null)
           return
         }
-        const matched = serviceLocalPorts(service, project?.id, services, portAssociations)
+        const matched = service.listeners
         const ports = matched
           .map(item => Number(item?.port))
           .filter(port => Number.isInteger(port) && port > 0)
@@ -3480,6 +3663,8 @@ window.__ModuleLoader__.load({
           return next
         })
         setPortFocus({ key, ports })
+        // 窄视口上下布局时右栏可能处于收起状态，先展开端口列表再定位。
+        setExpandedSection('ports')
       }
 
       useEffect(() => {
@@ -3504,26 +3689,8 @@ window.__ModuleLoader__.load({
         const forcing = forceKey === portKey
         const portBusy = busyKey === portKey
         const urls = portUrls(item)
-        const primaryUrl = urls[0] ?? null
-        const endpoints = portEndpoints(item)
-        const copyText = portCopyText(item)
-
-        const actions = [
-          h(
-            'button',
-            {
-              key: 'copy',
-              type: 'button',
-              className: 'lsp-btn lsp-btn--small',
-              'aria-label': fmt(t('ports.ariaCopy'), { port: item.port }),
-              title: primaryUrl
-                ? fmt(t('ports.tooltipCopyUrl'), { url: primaryUrl })
-                : fmt(t('ports.tooltipCopyPort'), { text: copyText }),
-              onClick: () => copy(item),
-            },
-            t('ports.copy'),
-          ),
-        ]
+        const addresses = urls.length > 0 ? urls : portEndpoints(item)
+        const actions = []
 
         if (item.self === true) {
           // DSH 自身进程不提供停止入口。
@@ -3534,7 +3701,7 @@ window.__ModuleLoader__.load({
               {
                 key: 'force',
                 type: 'button',
-                className: 'lsp-btn lsp-btn--danger lsp-btn--small',
+                className: 'lsp-btn lsp-btn--danger lsp-btn--small lsp-morph-item',
                 disabled: portBusy,
                 'aria-label': fmt(t('ports.ariaForce'), { pid: item.pid }),
                 onClick: () => void stop(item, true),
@@ -3546,7 +3713,7 @@ window.__ModuleLoader__.load({
               {
                 key: 'cancel-force',
                 type: 'button',
-                className: 'lsp-btn lsp-btn--ghost lsp-btn--small',
+                className: 'lsp-btn lsp-btn--ghost lsp-btn--small lsp-morph-item',
                 onClick: () => clearConfirm(),
               },
               t('ports.cancel'),
@@ -3559,7 +3726,7 @@ window.__ModuleLoader__.load({
               {
                 key: 'confirm',
                 type: 'button',
-                className: 'lsp-btn lsp-btn--danger lsp-btn--small',
+                className: 'lsp-btn lsp-btn--danger lsp-btn--small lsp-morph-item',
                 disabled: portBusy,
                 'aria-label': fmt(t('ports.ariaConfirm'), { pid: item.pid }),
                 onClick: () => void stop(item, false),
@@ -3571,7 +3738,7 @@ window.__ModuleLoader__.load({
               {
                 key: 'cancel-confirm',
                 type: 'button',
-                className: 'lsp-btn lsp-btn--ghost lsp-btn--small',
+                className: 'lsp-btn lsp-btn--ghost lsp-btn--small lsp-morph-item',
                 onClick: () => clearConfirm(),
               },
               t('ports.cancel'),
@@ -3584,7 +3751,10 @@ window.__ModuleLoader__.load({
               {
                 key: 'stop',
                 type: 'button',
-                className: 'lsp-btn lsp-btn--danger lsp-btn--small',
+                className:
+                  morphKey === portKey
+                    ? 'lsp-btn lsp-btn--danger lsp-btn--small lsp-morph-back'
+                    : 'lsp-btn lsp-btn--danger lsp-btn--small',
                 disabled: item.pid === null || item.pid === 0 || portBusy,
                 title: t('ports.tooltipStop'),
                 'aria-label': fmt(t('ports.ariaStop'), { port: item.port }),
@@ -3656,25 +3826,46 @@ window.__ModuleLoader__.load({
                   )
                 : null,
             ),
-            urls.length === 0
-              ? null
-              : h(
+            addresses.length > 0
+              ? h(
                   'div',
-                  { className: 'lsp-url-list' },
-                  urls.map(url =>
-                    h(
+                  { className: 'lsp-port-addresses' },
+                  addresses.map(address => {
+                    const label = fmt(t('ports.copyAddress'), { address })
+                    return h(
                       'button',
                       {
-                        key: url,
+                        key: address,
                         type: 'button',
-                        className: 'lsp-url',
-                        title: fmt(t('ports.tooltipOpen'), { url }),
-                        onClick: () => window.open(url, '_blank', 'noopener,noreferrer'),
+                        className:
+                          copiedAddress === address
+                            ? 'lsp-port-address lsp-port-address--copied'
+                            : 'lsp-port-address',
+                        title: label,
+                        'aria-label': label,
+                        onClick: () => void copyPortAddress(address),
                       },
-                      url,
-                    ),
-                  ),
-                ),
+                      h('span', null, address),
+                      h(
+                        'svg',
+                        {
+                          width: 12,
+                          height: 12,
+                          viewBox: '0 0 16 16',
+                          fill: 'none',
+                          stroke: 'currentColor',
+                          strokeWidth: 1.5,
+                          'aria-hidden': 'true',
+                        },
+                        h('rect', { x: 5.5, y: 5.5, width: 8, height: 8, rx: 1.5 }),
+                        h('path', {
+                          d: 'M10.5 3A1.5 1.5 0 0 0 9 1.5H3A1.5 1.5 0 0 0 1.5 3v6A1.5 1.5 0 0 0 3 10.5',
+                        }),
+                      ),
+                    )
+                  }),
+                )
+              : null,
             h(
               'div',
               { className: 'lsp-port-meta' },
@@ -3703,32 +3894,24 @@ window.__ModuleLoader__.load({
               http && http.server
                 ? h('span', null, `${t('ports.metaServer')} `, h('b', null, http.server))
                 : null,
-              endpoints.length > 0
-                ? h('span', { className: 'lsp-mono' }, endpoints.join(' · '))
-                : null,
             ),
             item.command
               ? h('div', { className: 'lsp-port-cmd', title: item.command }, item.command)
               : null,
             hint,
           ),
-          h(
-            'div',
-            { className: 'lsp-port-actions' },
-            primaryUrl === null
-              ? null
-              : h(
-                  'button',
-                  {
-                    type: 'button',
-                    className: 'lsp-btn lsp-btn--primary lsp-btn--small',
-                    'aria-label': fmt(t('ports.ariaOpen'), { url: primaryUrl }),
-                    onClick: () => window.open(primaryUrl, '_blank', 'noopener,noreferrer'),
-                  },
-                  t('ports.open'),
-                ),
-            actions,
-          ),
+          actions.length > 0
+            ? h(
+                'div',
+                {
+                  className:
+                    confirming || forcing
+                      ? 'lsp-port-actions lsp-port-actions--split'
+                      : 'lsp-port-actions',
+                },
+                actions,
+              )
+            : null,
         )
       }
 
@@ -3996,16 +4179,38 @@ window.__ModuleLoader__.load({
 
       const deploymentsColumn = h(
         'section',
-        { className: 'lsp-deployments' },
+        {
+          className: 'lsp-deployments',
+          'data-section': 'deploy',
+          'data-expanded': !narrow || expandedSection === 'deploy' ? 'true' : 'false',
+        },
         h(
           'div',
           { className: 'lsp-deployments-head', ref: deployHeadRef },
-          h(
-            'div',
-            { className: 'lsp-section-heading' },
-            h('h2', { className: 'lsp-section-title' }, t('deploy.title')),
-            h('span', { className: 'lsp-section-hint' }, t('deploy.hint')),
-          ),
+          narrow && expandedSection !== 'deploy'
+            ? h(
+                'button',
+                {
+                  type: 'button',
+                  className: 'lsp-section-toggle',
+                  'aria-expanded': 'false',
+                  'aria-controls': 'lsp-deployments-body',
+                  'aria-label': t('deploy.title'),
+                  title: t('deploy.title'),
+                  onClick: () => setExpandedSection('deploy'),
+                },
+                h(Chevron, { open: false }),
+              )
+            : h(
+                'div',
+                { className: 'lsp-section-heading' },
+                h('h2', { className: 'lsp-section-title' }, t('deploy.title')),
+                h(
+                  'span',
+                  { className: 'lsp-section-hint' },
+                  narrow ? fmt(t('deploy.count'), { count: projects.length }) : t('deploy.hint'),
+                ),
+              ),
           h(
             'div',
             { className: 'lsp-section-actions' },
@@ -4024,41 +4229,85 @@ window.__ModuleLoader__.load({
               h('span', null, formOpen ? t('form.cancel') : t('deploy.add')),
             ),
           ),
-          formOpen
-            ? h(
+          h(
+            'div',
+            {
+              id: 'lsp-deploy-popover',
+              className: 'lsp-popover lsp-popover--morph',
+              'data-open': formOpen ? 'true' : 'false',
+              role: 'dialog',
+              'aria-label': t('form.title'),
+              'aria-hidden': formOpen ? undefined : 'true',
+              inert: formOpen ? undefined : '',
+              ref: popoverRef,
+              style: {
+                '--lsp-trigger-width': `${formOrigin.trigger}px`,
+                '--lsp-popover-width': `${formOrigin.popover}px`,
+              },
+            },
+            h(
+              'div',
+              { className: 'lsp-popover-morph-inner' },
+              h(
                 'div',
-                {
-                  id: 'lsp-deploy-popover',
-                  key: 'form',
-                  className: 'lsp-popover',
-                  role: 'dialog',
-                  'aria-label': t('form.title'),
-                  ref: popoverRef,
-                },
-                form,
-              )
-            : null,
+                { className: 'lsp-popover-morph-clip' },
+                h('div', { className: 'lsp-popover-morph-content' }, form),
+              ),
+            ),
+          ),
         ),
-        h('div', { className: 'lsp-deployments-body' }, loadError, loading, empty, projectList),
+        h(
+          'div',
+          { className: 'lsp-deployments-body', id: 'lsp-deployments-body' },
+          loadError,
+          loading,
+          empty,
+          projectList,
+        ),
       )
 
       const portsColumn = h(
         'section',
-        { className: 'lsp-ports' },
+        {
+          className: 'lsp-ports',
+          'data-section': 'ports',
+          'data-expanded': !narrow || expandedSection === 'ports' ? 'true' : 'false',
+        },
         h(
           'div',
           { className: 'lsp-ports-head' },
-          h(
-            'div',
-            { className: 'lsp-ports-titleline' },
-            h('h2', { className: 'lsp-section-title' }, t('ports.title')),
-            h('span', { className: 'lsp-live-badge' }, t('ports.realtime')),
-          ),
+          narrow && expandedSection !== 'ports'
+            ? h(
+                'button',
+                {
+                  type: 'button',
+                  className: 'lsp-section-toggle',
+                  'aria-expanded': 'false',
+                  'aria-controls': 'lsp-ports-toolbar',
+                  'aria-label': t('ports.title'),
+                  title: t('ports.title'),
+                  onClick: () => setExpandedSection('ports'),
+                },
+                h(Chevron, { open: false }),
+              )
+            : h(
+                'div',
+                { className: 'lsp-ports-titleline' },
+                h('h2', { className: 'lsp-section-title' }, t('ports.title')),
+                narrow
+                  ? h(
+                      'span',
+                      { className: 'lsp-section-hint' },
+                      fmt(t('ports.count'), { count: visibleServices.length }),
+                    )
+                  : null,
+                h('span', { className: 'lsp-live-badge' }, t('ports.realtime')),
+              ),
           ports && ports.tool ? h('span', { className: 'lsp-caption' }, ports.tool) : null,
         ),
         h(
           'div',
-          { className: 'lsp-ports-toolbar' },
+          { className: 'lsp-ports-toolbar', id: 'lsp-ports-toolbar' },
           h(
             'div',
             { className: 'lsp-seg', role: 'group', 'aria-label': t('ports.groupModeLabel') },
@@ -4132,6 +4381,8 @@ window.__ModuleLoader__.load({
                   bottom: branchPicker.bottom,
                   width: branchPicker.width,
                   maxHeight: branchPicker.maxHeight,
+                  '--lsp-reveal-x': `${branchPicker.originX ?? branchPicker.width / 2}px`,
+                  '--lsp-reveal-y': branchPicker.originY ?? '-6px',
                 },
               },
               h(
@@ -4202,7 +4453,15 @@ window.__ModuleLoader__.load({
           refreshError,
           actionErrorNotice,
           stats,
-          h('div', { className: 'lsp-body' }, deploymentsColumn, portsColumn),
+          h(
+            'div',
+            {
+              className: 'lsp-body',
+              'data-narrow': narrow ? 'true' : 'false',
+            },
+            deploymentsColumn,
+            portsColumn,
+          ),
         ),
         branchPickerNode,
         toastNode,
@@ -4387,6 +4646,18 @@ body[data-ds-dark-theme] .lsp-ports {
 }
 .lsp-btn--ghost { background: transparent; }
 .lsp-btn--ghost:hover:not(:disabled) { background: var(--dsw-alias-interactive-bg-hover); }
+.lsp-panel-trigger {
+  transition:
+    transform 200ms cubic-bezier(0.34, 1.56, 0.64, 1),
+    background-color 140ms ease,
+    border-color 140ms ease,
+    color 140ms ease;
+}
+.lsp-panel-trigger:active { transform: scaleX(1.05) scaleY(0.9); }
+.lsp-panel-trigger svg {
+  transition: transform 240ms cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+.lsp-panel-trigger:active svg { transform: rotate(45deg); }
 .lsp-panel-trigger[aria-expanded='true'] {
   border-color: color-mix(in srgb, var(--dsw-alias-brand-primary) 40%, transparent);
   background: color-mix(in srgb, var(--dsw-alias-brand-primary) 12%, transparent);
@@ -4489,6 +4760,10 @@ body[data-ds-dark-theme] .lsp-stats {
 .lsp-stat:first-child { border-left: 0; }
 .lsp-stat--button { cursor: pointer; }
 .lsp-stat--button:hover { background: var(--dsw-alias-interactive-bg-hover); }
+.lsp-stat--button {
+  transition: transform 180ms cubic-bezier(0.34, 1.56, 0.64, 1), background-color 140ms ease;
+}
+.lsp-stat--button:active { transform: scale(0.985); }
 .lsp-stat--button:focus-visible {
   outline: 2px solid var(--dsw-alias-brand-primary);
   outline-offset: -2px;
@@ -4523,8 +4798,135 @@ body[data-ds-dark-theme] .lsp-stats {
   min-height: 0;
   align-items: stretch;
 }
-@container (max-width: 1080px) {
-  .lsp-body { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto; flex: none; }
+/* 与 DSH 侧栏自动隐藏的阈值一致：视口窄于 1024px 时切换为左右手风琴。 */
+@media (max-width: 1023px) {
+  .lsp-body {
+    display: flex;
+    gap: 10px;
+  }
+  /* 用 flex 增长/收缩动画代替瞬间切换列宽：展开侧内容随宽度变化滑入淡入。 */
+  .lsp-deployments,
+  .lsp-ports {
+    height: 100%;
+    flex: 1 1 0;
+    min-width: 0;
+    transition: flex 360ms cubic-bezier(0.22, 0.8, 0.24, 1);
+  }
+  .lsp-deployments[data-expanded='false'],
+  .lsp-ports[data-expanded='false'] {
+    flex: 0 0 46px;
+    overflow: hidden;
+  }
+  .lsp-deployments[data-expanded='false'] .lsp-deployments-body,
+  .lsp-deployments[data-expanded='false'] .lsp-popover,
+  .lsp-deployments[data-expanded='false'] .lsp-section-actions,
+  .lsp-deployments[data-expanded='false'] .lsp-section-hint,
+  .lsp-ports[data-expanded='false'] .lsp-ports-toolbar,
+  .lsp-ports[data-expanded='false'] .lsp-ports-alert,
+  .lsp-ports[data-expanded='false'] .lsp-ports-body,
+  .lsp-ports[data-expanded='false'] .lsp-ports-foot,
+  .lsp-ports[data-expanded='false'] .lsp-live-badge,
+  .lsp-ports[data-expanded='false'] .lsp-section-hint,
+  .lsp-ports[data-expanded='false'] .lsp-ports-head > .lsp-caption { display: none; }
+  .lsp-deployments[data-expanded='false'] .lsp-deployments-head,
+  .lsp-ports[data-expanded='false'] .lsp-ports-head {
+    flex-direction: column;
+    flex-wrap: nowrap;
+    align-items: center;
+    justify-content: center;
+    gap: 0;
+    height: 100%;
+    padding: 0;
+    border-bottom: none;
+  }
+  /* 展开动画期间列宽仍很窄，标题行保持单行裁切，避免头部高度抖动。 */
+  .lsp-deployments-head,
+  .lsp-ports-head { flex-wrap: nowrap; }
+  .lsp-section-heading,
+  .lsp-ports-titleline {
+    flex: 1 1 auto;
+    flex-wrap: nowrap;
+    min-width: 0;
+    overflow: hidden;
+  }
+  .lsp-section-title,
+  .lsp-live-badge { flex: none; white-space: nowrap; }
+  .lsp-section-hint {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .lsp-section-actions {
+    flex: 0 1 auto;
+    flex-wrap: nowrap;
+    min-width: 0;
+    overflow: hidden;
+  }
+  .lsp-ports-head > .lsp-caption {
+    flex: 0 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  /* 收缩后的窄条只保留居中的展开箭头，不再显示竖排标题文字。 */
+  .lsp-deployments[data-expanded='false'] .lsp-section-toggle,
+  .lsp-ports[data-expanded='false'] .lsp-section-toggle {
+    align-items: center;
+    justify-content: center;
+    width: 100%;
+    height: 100%;
+    border-radius: 10px;
+    transition: background-color 140ms ease;
+    animation: lsp-narrow-strip-in 300ms cubic-bezier(0.34, 1.4, 0.64, 1) 100ms both;
+  }
+  .lsp-deployments[data-expanded='false'] .lsp-section-toggle:hover,
+  .lsp-ports[data-expanded='false'] .lsp-section-toggle:hover {
+    background: var(--dsw-alias-interactive-bg-hover);
+  }
+  .lsp-deployments[data-expanded='false'] .lsp-section-toggle:hover .lsp-chevron,
+  .lsp-ports[data-expanded='false'] .lsp-section-toggle:hover .lsp-chevron {
+    color: var(--dsw-alias-brand-primary);
+  }
+  /* 箭头朝展开方向轻推；按下时轻微压缩，给出可点击反馈。 */
+  .lsp-deployments[data-expanded='false'] .lsp-section-toggle:hover .lsp-chevron {
+    translate: 3px 0;
+  }
+  .lsp-ports[data-expanded='false'] .lsp-section-toggle:hover .lsp-chevron {
+    translate: -3px 0;
+  }
+  .lsp-deployments[data-expanded='false'] .lsp-section-toggle:active .lsp-chevron,
+  .lsp-ports[data-expanded='false'] .lsp-section-toggle:active .lsp-chevron {
+    scale: 0.84;
+  }
+  .lsp-deployments[data-expanded='false'] .lsp-chevron { transform: rotate(-90deg); }
+  .lsp-ports[data-expanded='false'] .lsp-chevron { transform: rotate(90deg); }
+  /* 展开侧内容在列宽变化后滑入，避免瞬间铺满。 */
+  .lsp-deployments[data-expanded='true'] .lsp-deployments-body,
+  .lsp-deployments[data-expanded='true'] .lsp-section-heading,
+  .lsp-deployments[data-expanded='true'] .lsp-section-actions {
+    animation: lsp-narrow-in-left 280ms cubic-bezier(0.22, 0.8, 0.24, 1) 80ms both;
+  }
+  .lsp-ports[data-expanded='true'] .lsp-ports-body,
+  .lsp-ports[data-expanded='true'] .lsp-ports-titleline,
+  .lsp-ports[data-expanded='true'] .lsp-ports-toolbar,
+  .lsp-ports[data-expanded='true'] .lsp-ports-alert,
+  .lsp-ports[data-expanded='true'] .lsp-ports-foot {
+    animation: lsp-narrow-in-right 280ms cubic-bezier(0.22, 0.8, 0.24, 1) 80ms both;
+  }
+  @keyframes lsp-narrow-strip-in {
+    from { opacity: 0; transform: scale(0.86); }
+    to { opacity: 1; transform: scale(1); }
+  }
+  @keyframes lsp-narrow-in-left {
+    from { opacity: 0; transform: translateX(-14px); }
+    to { opacity: 1; transform: none; }
+  }
+  @keyframes lsp-narrow-in-right {
+    from { opacity: 0; transform: translateX(14px); }
+    to { opacity: 1; transform: none; }
+  }
 }
 .lsp-deployments {
   position: relative;
@@ -4560,6 +4962,25 @@ body[data-ds-dark-theme] .lsp-stats {
 .lsp-section-title { margin: 0; font-size: 15px; line-height: 22px; font-weight: 600; }
 .lsp-section-hint { color: var(--dsw-alias-label-tertiary); font-size: 11.5px; }
 .lsp-section-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+/* 窄视口下标题整行可点击折叠；宽视口渲染成普通标题，不受影响。 */
+.lsp-section-toggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 0;
+  border: none;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.lsp-section-toggle:focus-visible {
+  outline: 2px solid var(--dsw-alias-state-info-primary, var(--dsw-alias-label-secondary));
+  outline-offset: 2px;
+  border-radius: 6px;
+}
 
 .lsp-project-list {
   display: flex;
@@ -4569,11 +4990,59 @@ body[data-ds-dark-theme] .lsp-stats {
 /* 卡片保持自身高度，由列表滚动，而不是被 flex 压扁。 */
 .lsp-project-list > * { flex: 0 0 auto; }
 .lsp-project {
+  position: relative;
   border: 1px solid color-mix(in srgb, var(--dsw-alias-border-l1) 76%, transparent);
   border-radius: 10px;
   background: color-mix(in srgb, var(--dsw-alias-bg-base) 62%, transparent);
   overflow: hidden;
   transition: border-color 140ms ease, background-color 140ms ease;
+}
+/* 流光边框：检查更新 / 更新进行中的项目卡，两束光相隔 180° 顺时针绕行。 */
+@property --lsp-beam-angle {
+  syntax: '<angle>';
+  inherits: false;
+  initial-value: 0deg;
+}
+.lsp-beam { position: relative; }
+.lsp-project::before,
+.lsp-beam::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  padding: 1.5px;
+  border-radius: inherit;
+  background: conic-gradient(
+    from var(--lsp-beam-angle),
+    transparent 0deg,
+    transparent 18deg,
+    rgba(34, 211, 238, 0.55) 44deg,
+    #22d3ee 58deg,
+    #3b82f6 62deg,
+    transparent 62.6deg,
+    transparent 180deg,
+    transparent 198deg,
+    rgba(192, 132, 252, 0.55) 224deg,
+    #c084fc 238deg,
+    #ec4899 242deg,
+    transparent 242.6deg
+  );
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  mask-composite: exclude;
+  opacity: 0;
+  transition: opacity 320ms ease;
+  pointer-events: none;
+  animation: lsp-beam-spin 2.37s linear infinite paused;
+}
+.lsp-project--beam::before,
+.lsp-beam::before {
+  opacity: 1;
+  animation-play-state: running;
+}
+@keyframes lsp-beam-spin {
+  to { --lsp-beam-angle: 360deg; }
 }
 .lsp-project:hover {
   border-color: color-mix(in srgb, var(--dsw-alias-border-l2) 80%, transparent);
@@ -4647,7 +5116,15 @@ body[data-ds-dark-theme] .lsp-stats {
 }
 .lsp-project-path { color: var(--dsw-alias-label-tertiary); }
 .lsp-project-side { display: flex; flex: none; align-items: center; gap: 6px; }
-.lsp-chevron { flex: none; color: var(--dsw-alias-label-tertiary); transition: transform 150ms ease; }
+.lsp-chevron {
+  flex: none;
+  color: var(--dsw-alias-label-tertiary);
+  transition:
+    transform 150ms ease,
+    translate 180ms cubic-bezier(0.34, 1.56, 0.64, 1),
+    scale 180ms cubic-bezier(0.34, 1.56, 0.64, 1),
+    color 140ms ease;
+}
 .lsp-chevron--open { transform: rotate(180deg); }
 
 .lsp-pill {
@@ -4673,7 +5150,7 @@ body[data-ds-dark-theme] .lsp-stats {
   grid-template-rows: 0fr;
   opacity: 0;
   transition:
-    grid-template-rows 260ms cubic-bezier(0.22, 0.7, 0.3, 1),
+    grid-template-rows 420ms cubic-bezier(0.22, 0.7, 0.3, 1),
     opacity 180ms ease;
 }
 .lsp-project-body-wrap[data-open='true'] {
@@ -4688,11 +5165,48 @@ body[data-ds-dark-theme] .lsp-stats {
   padding: 0 12px 12px;
 }
 .lsp-band {
+  position: relative;
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
   gap: 10px 20px;
   padding-top: 12px;
   border-top: 1px solid var(--dsw-alias-border-l1);
+}
+/* 空间折叠：展开时三段沿横向折痕依次折开，折痕阴影随纸面展平淡出。 */
+.lsp-band::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: -1px;
+  z-index: 1;
+  height: 16px;
+  border-radius: inherit;
+  background: linear-gradient(to bottom, rgba(15, 23, 42, 0.22), transparent);
+  opacity: 0;
+  pointer-events: none;
+}
+body[data-ds-dark-theme] .lsp-band::after {
+  background: linear-gradient(to bottom, rgba(0, 0, 0, 0.55), transparent);
+}
+.lsp-project-body-wrap[data-open='true'] .lsp-band {
+  animation: lsp-fold-in 460ms cubic-bezier(0.22, 0.8, 0.24, 1) both;
+}
+.lsp-project-body-wrap[data-open='true'] .lsp-band--version { animation-delay: 20ms; }
+.lsp-project-body-wrap[data-open='true'] .lsp-band--commit { animation-delay: 90ms; }
+.lsp-project-body-wrap[data-open='true'] .lsp-band--detail { animation-delay: 160ms; }
+.lsp-project-body-wrap[data-open='true'] .lsp-band::after {
+  animation: lsp-fold-shadow 520ms ease-out both;
+}
+@keyframes lsp-fold-in {
+  0% { opacity: 0; transform: perspective(540px) rotateX(-68deg); }
+  70% { opacity: 1; transform: perspective(540px) rotateX(4deg); }
+  100% { opacity: 1; transform: perspective(540px) rotateX(0deg); }
+}
+@keyframes lsp-fold-shadow {
+  0% { opacity: 0.85; }
+  65% { opacity: 0.3; }
+  100% { opacity: 0; }
 }
 .lsp-block { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .lsp-block-label { color: var(--dsw-alias-label-tertiary); font-size: 10.5px; line-height: 15px; }
@@ -4772,6 +5286,8 @@ body[data-ds-dark-theme] .lsp-stats {
   color: var(--dsw-alias-label-tertiary);
 }
 .lsp-branch-popover {
+  --lsp-reveal-x: 50%;
+  --lsp-reveal-y: -6px;
   position: absolute;
   z-index: 30;
   overflow: auto;
@@ -4783,6 +5299,12 @@ body[data-ds-dark-theme] .lsp-stats {
     0 2px 6px rgba(15, 23, 42, 0.08),
     0 10px 28px -10px rgba(15, 23, 42, 0.32);
   font-size: 11.5px;
+  /* 径向展开：以触发输入框为圆心扩散，替代缩放弹入。 */
+  animation: lsp-reveal 300ms cubic-bezier(0.22, 0.8, 0.24, 1) both;
+}
+@keyframes lsp-reveal {
+  from { clip-path: circle(0% at var(--lsp-reveal-x) var(--lsp-reveal-y)); }
+  to { clip-path: circle(200% at var(--lsp-reveal-x) var(--lsp-reveal-y)); }
 }
 body[data-ds-dark-theme] .lsp-branch-popover {
   border-color: rgba(255, 255, 255, 0.16);
@@ -4830,6 +5352,7 @@ body[data-ds-dark-theme] .lsp-branch-popover {
 .lsp-dep-list { display: flex; flex-wrap: wrap; gap: 6px; }
 .lsp-dep-chip {
   display: inline-flex;
+  max-width: 100%;
   align-items: center;
   gap: 6px;
   height: 27px;
@@ -4841,7 +5364,9 @@ body[data-ds-dark-theme] .lsp-branch-popover {
   line-height: 1;
   white-space: nowrap;
 }
+.lsp-dep-name, .lsp-dep-ports { overflow: hidden; text-overflow: ellipsis; }
 .lsp-dep-name { font-weight: 500; }
+.lsp-dep-ports { font-variant-numeric: tabular-nums; }
 .lsp-dep-state { color: var(--dsw-alias-label-tertiary); }
 .lsp-dep-chip--button {
   color: inherit;
@@ -5007,6 +5532,59 @@ body[data-ds-dark-theme] .lsp-popover {
   background:
     linear-gradient(150deg, rgba(255, 255, 255, 0.08), rgba(255, 255, 255, 0.02) 55%, rgba(255, 255, 255, 0.04)),
     color-mix(in srgb, var(--dsw-alias-bg-layer-1) 92%, var(--dsw-alias-bg-base));
+}
+/* 动态岛变形：添加项目胶囊展开为表单弹层，宽度先变，80ms 后高度跟上并轻微回弹。 */
+.lsp-popover.lsp-popover--morph {
+  width: var(--lsp-trigger-width, 120px);
+  max-width: none;
+  max-height: none;
+  padding: 0;
+  overflow: hidden;
+  visibility: hidden;
+  pointer-events: none;
+  animation: none;
+  transition:
+    width 260ms cubic-bezier(0.32, 0.72, 0.24, 1) 40ms,
+    visibility 0s linear 320ms,
+    box-shadow 220ms ease,
+    border-color 220ms ease;
+}
+.lsp-popover.lsp-popover--morph[data-open='true'] {
+  width: var(--lsp-popover-width, min(430px, calc(100% - 24px)));
+  visibility: visible;
+  pointer-events: auto;
+  transition:
+    width 320ms cubic-bezier(0.32, 0.72, 0.24, 1),
+    visibility 0s linear 0s,
+    box-shadow 220ms ease,
+    border-color 220ms ease;
+}
+.lsp-popover-morph-inner {
+  display: grid;
+  grid-template-rows: 0fr;
+  transition: grid-template-rows 160ms ease;
+}
+.lsp-popover--morph[data-open='true'] .lsp-popover-morph-inner {
+  grid-template-rows: 1fr;
+  transition: grid-template-rows 380ms cubic-bezier(0.34, 1.28, 0.52, 1) 80ms;
+}
+.lsp-popover-morph-clip { min-height: 0; overflow: hidden; }
+.lsp-popover-morph-content {
+  width: var(--lsp-popover-width, min(430px, calc(100% - 24px)));
+  max-height: min(440px, 56vh);
+  overflow: auto;
+  padding: 14px;
+  transform: scale(0.94);
+  transform-origin: top right;
+  opacity: 0.4;
+  transition: transform 160ms ease, opacity 120ms ease;
+}
+.lsp-popover--morph[data-open='true'] .lsp-popover-morph-content {
+  transform: none;
+  opacity: 1;
+  transition:
+    transform 420ms cubic-bezier(0.34, 1.56, 0.64, 1) 80ms,
+    opacity 200ms ease 80ms;
 }
 @keyframes lsp-pop-in {
   from { opacity: 0; transform: translateY(-6px) scale(0.985); }
@@ -5256,7 +5834,12 @@ body[data-ds-dark-theme] .lsp-popover {
   font-size: 11px;
   white-space: nowrap;
   cursor: pointer;
+  transition:
+    transform 200ms cubic-bezier(0.34, 1.56, 0.64, 1),
+    background-color 140ms ease,
+    color 140ms ease;
 }
+.lsp-seg-btn:active { transform: scaleX(1.05) scaleY(0.9); }
 .lsp-seg-btn:hover { color: var(--dsw-alias-label-primary); }
 .lsp-seg-btn[aria-pressed='true'] {
   background: var(--dsw-alias-bg-layer-2);
@@ -5303,7 +5886,13 @@ body[data-ds-dark-theme] .lsp-popover {
   font-size: 11px;
   white-space: nowrap;
   cursor: pointer;
+  transition:
+    transform 200ms cubic-bezier(0.34, 1.56, 0.64, 1),
+    border-color 140ms ease,
+    background-color 140ms ease,
+    color 140ms ease;
 }
+.lsp-toggle:active { transform: scaleX(1.05) scaleY(0.9); }
 .lsp-toggle:hover { border-color: var(--dsw-alias-label-secondary); }
 .lsp-toggle[aria-pressed='true'] {
   background: color-mix(in srgb, var(--dsw-alias-brand-primary) 12%, transparent);
@@ -5442,30 +6031,67 @@ body[data-ds-dark-theme] .lsp-popover {
   border-color: color-mix(in srgb, var(--dsw-alias-state-success-primary) 35%, transparent);
   color: var(--dsw-alias-label-primary);
 }
-.lsp-url-list {
+.lsp-port-addresses {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 4px 10px;
+  gap: 5px 6px;
+  min-width: 0;
+}
+.lsp-port-address {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
   min-width: 0;
   max-width: 100%;
-}
-.lsp-url {
-  align-self: flex-start;
-  max-width: 100%;
-  overflow: hidden;
-  padding: 0;
-  border: none;
-  background: none;
-  color: var(--dsw-alias-brand-primary);
+  min-height: 24px;
+  padding: 2px 6px;
+  border: 1px solid var(--dsw-alias-border-l1);
+  border-radius: 5px;
+  background: color-mix(in srgb, var(--dsw-alias-brand-primary) 10%, var(--dsw-alias-bg-layer-1));
+  color: var(--dsw-alias-label-primary);
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  font-size: 10.5px;
+  font-size: 11px;
+  line-height: 16px;
   text-align: left;
+  cursor: pointer;
+  transition:
+    transform 180ms cubic-bezier(0.34, 1.56, 0.64, 1),
+    border-color 140ms ease,
+    background-color 140ms ease;
+}
+.lsp-port-address span {
+  min-width: 0;
+  overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  cursor: pointer;
 }
-.lsp-url:hover { text-decoration: underline; }
+.lsp-port-address svg { flex: none; color: var(--dsw-alias-label-secondary); }
+.lsp-port-address:hover {
+  border-color: var(--dsw-alias-brand-primary);
+  background: color-mix(in srgb, var(--dsw-alias-brand-primary) 18%, var(--dsw-alias-bg-layer-1));
+}
+.lsp-port-address:active { transform: scaleX(1.06) scaleY(0.88); }
+.lsp-port-address:focus-visible {
+  outline: 2px solid var(--dsw-alias-brand-primary);
+  outline-offset: 1px;
+}
+/* 弹性果冻：复制成功时压扁、上弹、变成功色，再逐级衰减回原形。 */
+.lsp-port-address--copied {
+  border-color: var(--dsw-alias-state-success-primary);
+  background: color-mix(in srgb, var(--dsw-alias-state-success-primary) 16%, var(--dsw-alias-bg-layer-1));
+  animation: lsp-jelly 720ms cubic-bezier(0.22, 0.9, 0.3, 1) both;
+}
+.lsp-port-address--copied svg { color: var(--dsw-alias-state-success-primary); }
+@keyframes lsp-jelly {
+  0% { transform: scaleX(1.1) scaleY(0.84); }
+  24% { transform: translateY(-6px) scaleX(0.94) scaleY(1.1); }
+  44% { transform: translateY(0) scaleX(1.07) scaleY(0.92); }
+  60% { transform: translateY(-3px) scaleX(0.97) scaleY(1.04); }
+  74% { transform: translateY(0) scaleX(1.03) scaleY(0.97); }
+  88% { transform: translateY(-1px) scaleX(0.99) scaleY(1.015); }
+  100% { transform: none; }
+}
 .lsp-port-meta {
   display: flex;
   flex-wrap: wrap;
@@ -5494,6 +6120,26 @@ body[data-ds-dark-theme] .lsp-popover {
   justify-content: flex-end;
   gap: 5px;
   margin-left: auto;
+}
+/* 液态融合：「停止」分裂成「确认停止 / 取消」，取消时弹性收回。 */
+.lsp-morph-item {
+  transform-origin: right center;
+  animation: lsp-morph-split 300ms cubic-bezier(0.22, 1.16, 0.36, 1) both;
+}
+.lsp-morph-item:nth-child(2) { animation-delay: 36ms; }
+.lsp-morph-back {
+  transform-origin: right center;
+  animation: lsp-morph-merge 300ms cubic-bezier(0.34, 1.5, 0.64, 1) both;
+}
+@keyframes lsp-morph-split {
+  0% { opacity: 0; transform: scaleX(0.18) scaleY(0.72); filter: blur(5px); }
+  55% { opacity: 1; transform: scaleX(1.08) scaleY(0.94); filter: blur(0.6px); }
+  100% { opacity: 1; transform: scale(1); filter: blur(0); }
+}
+@keyframes lsp-morph-merge {
+  0% { opacity: 0; transform: scaleX(1.3) scaleY(0.78); filter: blur(4px); }
+  60% { opacity: 1; transform: scaleX(0.95) scaleY(1.04); filter: blur(0); }
+  100% { opacity: 1; transform: scale(1); filter: blur(0); }
 }
 .lsp-mono {
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
@@ -5558,14 +6204,14 @@ body[data-ds-dark-theme] .lsp-popover {
   .lsp-chevron, .lsp-group-chevron { transition: none; }
   .lsp-spinner { animation-duration: 2s; }
 }
+/* 四张指标卡在容器里放不下时会因为底部说明文字换行，此时只隐藏说明文字，保留四列卡片。 */
 @container (max-width: 900px) {
-  .lsp-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .lsp-stat-hint { display: none; }
 }
 @container (max-width: 760px) {
   .lsp-form-grid { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 640px) {
-  .lsp-stats { grid-template-columns: minmax(0, 1fr); }
   .lsp-project-head { align-items: flex-start; }
   .lsp-project-side { flex-direction: column; align-items: flex-end; }
   .lsp-port-row { padding: 10px; }
@@ -5580,6 +6226,41 @@ body[data-ds-dark-theme] .lsp-popover {
   .lsp-port-row { animation: none; }
   .lsp-popover { animation: none; }
   .lsp-chevron, .lsp-group-chevron { transition: none; }
+  .lsp-project::before,
+  .lsp-beam::before,
+  .lsp-band,
+  .lsp-band::after,
+  .lsp-port-address--copied,
+  .lsp-morph-item,
+  .lsp-morph-back,
+  .lsp-branch-popover,
+  .lsp-deployments[data-expanded='true'] .lsp-deployments-body,
+  .lsp-deployments[data-expanded='true'] .lsp-section-heading,
+  .lsp-deployments[data-expanded='true'] .lsp-section-actions,
+  .lsp-ports[data-expanded='true'] .lsp-ports-body,
+  .lsp-ports[data-expanded='true'] .lsp-ports-titleline,
+  .lsp-ports[data-expanded='true'] .lsp-ports-toolbar,
+  .lsp-ports[data-expanded='true'] .lsp-ports-alert,
+  .lsp-ports[data-expanded='true'] .lsp-ports-foot,
+  .lsp-deployments[data-expanded='false'] .lsp-section-toggle,
+  .lsp-ports[data-expanded='false'] .lsp-section-toggle { animation: none !important; }
+  .lsp-popover.lsp-popover--morph,
+  .lsp-popover-morph-inner,
+  .lsp-popover-morph-content,
+  .lsp-port-address,
+  .lsp-toggle,
+  .lsp-seg-btn,
+  .lsp-stat--button,
+  .lsp-panel-trigger,
+  .lsp-panel-trigger svg,
+  .lsp-deployments,
+  .lsp-ports { transition: none !important; }
+  .lsp-chevron { translate: none !important; scale: none !important; }
+  .lsp-port-address:active,
+  .lsp-toggle:active,
+  .lsp-seg-btn:active,
+  .lsp-stat--button:active,
+  .lsp-panel-trigger:active { transform: none; }
 }
 `
 

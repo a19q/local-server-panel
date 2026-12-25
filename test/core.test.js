@@ -1,5 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -7,9 +8,11 @@ import path from 'node:path'
 import {
   ProjectStore,
   commitFromVersion,
+  testCredentialToken,
   evaluateUpdate,
   fetchBranchesInfo,
   fetchLatestInfo,
+  fetchTagsInfo,
   fetchCompareInfo,
   findComposeFile,
   inspectLocal,
@@ -19,7 +22,13 @@ import {
   parseGitHubUrl,
   sanitizeRemoteUrl,
 } from '../core.js'
-import { CredentialStore, apiBaseForHost, normalizeHost, redact } from '../credentials.js'
+import {
+  CredentialStore,
+  apiBaseForHost,
+  isGitLabHost,
+  normalizeHost,
+  redact,
+} from '../credentials.js'
 import { withOperationLog, withOperationProject } from '../operations.js'
 
 function tempDirectory() {
@@ -86,7 +95,15 @@ test('apiBaseForHost maps public, GHES, and ghe.com hosts', () => {
   assert.equal(apiBaseForHost('ghe.example.com'), 'https://ghe.example.com/api/v3')
   assert.equal(apiBaseForHost('ghe.example.com:8443'), 'https://ghe.example.com:8443/api/v3')
   assert.equal(apiBaseForHost('acme.ghe.com'), 'https://api.acme.ghe.com')
+  assert.equal(apiBaseForHost('gitlab.sjfood.us'), 'https://gitlab.sjfood.us/api/v4')
   assert.equal(apiBaseForHost('not a host'), null)
+})
+
+test('isGitLabHost identifies GitLab hosts without matching unrelated names', () => {
+  assert.equal(isGitLabHost('gitlab.com'), true)
+  assert.equal(isGitLabHost('gitlab.sjfood.us'), true)
+  assert.equal(isGitLabHost('notgitlab.example.com'), false)
+  assert.equal(isGitLabHost('github.com'), false)
 })
 
 test('findComposeFile searches the root and conventional subdirectories', () => {
@@ -139,17 +156,21 @@ test('normalizeComposePorts handles config objects and YAML string specs', () =>
   assert.deepEqual(normalizeComposePorts(null), [])
 })
 
-test('inspectLocal reports a missing Compose file explicitly', async () => {
+test('缺少 Compose 时保留未知状态，允许面板通过端口发现服务', async () => {
   const directory = tempDirectory()
   try {
+    fs.writeFileSync(path.join(directory, 'WebApiDockerfile'), 'FROM scratch\nEXPOSE 8080\n')
     const result = await inspectLocal({
       localPath: directory,
       repoUrl: 'https://github.com/o/r',
     })
     assert.equal(result.running.state, 'unknown')
-    assert.equal(result.running.error?.code, 'compose_missing')
-    assert.ok(
-      result.errors.some(error => error.scope === 'compose' && error.code === 'compose_missing'),
+    assert.equal(result.running.error, null)
+    assert.equal(result.running.composeFile, null)
+    assert.deepEqual(result.services, [])
+    assert.equal(
+      result.errors.some(error => error.scope === 'compose'),
+      false,
     )
   } finally {
     fs.rmSync(directory, { recursive: true, force: true })
@@ -496,6 +517,196 @@ test('normalizeBranchName validates the baseline input', () => {
   assert.equal(normalizeBranchName(''), null)
 })
 
+test('testCredentialToken uses GitLab API and PRIVATE-TOKEN for GitLab hosts', async () => {
+  const token = 'glpat-test-token-123456'
+  await withFetchStub(
+    async (url, options) => {
+      assert.equal(String(url), 'https://gitlab.sjfood.us/api/v4/user')
+      const headers = new Headers(options.headers)
+      assert.equal(headers.get('private-token'), token)
+      assert.equal(headers.has('authorization'), false)
+      return Response.json({ id: 1, username: 'Levi.Y' })
+    },
+    async () => {
+      const result = await testCredentialToken('gitlab.sjfood.us', token)
+      assert.deepEqual(result, {
+        host: 'gitlab.sjfood.us',
+        valid: true,
+        rateLimit: null,
+      })
+    },
+  )
+})
+
+test('testCredentialToken keeps GitHub rate-limit validation for GitHub hosts', async () => {
+  const token = 'github-test-token-123456'
+  await withFetchStub(
+    async (url, options) => {
+      assert.equal(String(url), 'https://api.github.com/rate_limit')
+      const headers = new Headers(options.headers)
+      assert.equal(headers.get('authorization'), `Bearer ${token}`)
+      return Response.json({ resources: { core: { limit: 5000, remaining: 4999, reset: 1 } } })
+    },
+    async () => {
+      const result = await testCredentialToken('github.com', token)
+      assert.equal(result.valid, true)
+      assert.equal(result.rateLimit.limit, 5000)
+      assert.equal(result.rateLimit.remaining, 4999)
+    },
+  )
+})
+
+test('testCredentialToken reports GitLab authentication and redirect failures', async () => {
+  const token = 'glpat-test-token-123456'
+  await withFetchStub(
+    async () => new Response(null, { status: 401 }),
+    async () => {
+      await assert.rejects(
+        testCredentialToken('gitlab.sjfood.us', token),
+        error => error?.code === 'gitlab_auth',
+      )
+    },
+  )
+  await withFetchStub(
+    async () => new Response(null, { status: 302, headers: { location: 'https://other.example' } }),
+    async () => {
+      await assert.rejects(
+        testCredentialToken('gitlab.sjfood.us', token),
+        error => error?.code === 'gitlab_redirect',
+      )
+    },
+  )
+})
+
+test('GitLab 校验和项目检查使用同一主机及令牌，解析发布、基线、分支和标签', async () => {
+  const host = 'gitlab.example.org:8443'
+  const project = { repoUrl: `https://${host}/team/demo`, host: 'other.example.org' }
+  const token = 'glpat-test-token-123456'
+  const sha = 'a'.repeat(40)
+  const branch = {
+    name: 'release/1',
+    commit: { id: sha, message: '标题\n内容', committed_date: '2026-01-01' },
+  }
+  const responses = new Map([
+    ['/releases?per_page=1', [{ tag_name: 'v2.0.0', released_at: '2026-01-02' }]],
+    ['/repository/branches/release%2F1', branch],
+    ['/repository/branches?per_page=100', [branch]],
+    ['/repository/tags?per_page=100', [{ name: 'v1.0.0', commit: { id: sha } }]],
+  ])
+  await withFetchStub(
+    async (url, options) => {
+      const headers = new Headers(options.headers)
+      assert.equal(headers.get('private-token'), token)
+      assert.equal(headers.has('authorization'), false)
+      assert.equal(options.redirect, 'manual')
+      if (url === `https://${host}/api/v4/user`) return Response.json({ id: 1 })
+      const base = `https://${host}/api/v4/projects/team%2Fdemo`
+      assert.ok(url.startsWith(base))
+      return Response.json(responses.get(url.slice(base.length)))
+    },
+    async () => {
+      assert.equal((await testCredentialToken(host, token)).valid, true)
+      const { value, operations } = await withOperationLog(() =>
+        fetchLatestInfo(project, { token, baseline: branch.name }),
+      )
+      assert.equal(value.error, null)
+      assert.equal(value.version, 'v2.0.0')
+      assert.equal(value.publishedAt, '2026-01-02')
+      assert.equal(value.url, `${project.repoUrl}/-/releases/v2.0.0`)
+      assert.equal(value.commit, sha)
+      assert.equal(value.commitMessage, '标题')
+      assert.equal(value.commitDate, '2026-01-01')
+      assert.equal(value.commitUrl, `${project.repoUrl}/-/commit/${sha}`)
+      assert.deepEqual(
+        operations.map(entry => entry.kind),
+        ['gitlab', 'gitlab'],
+      )
+      assert.ok(!JSON.stringify(operations).includes(token))
+      assert.deepEqual((await fetchBranchesInfo(project, token)).branches, [branch.name])
+      assert.deepEqual((await fetchTagsInfo(project, token)).tags, [{ name: 'v1.0.0', sha }])
+      responses.set('/releases?per_page=1', [])
+      const tag = await fetchLatestInfo(project, { token })
+      assert.equal(tag.kind, 'tag')
+      assert.equal(tag.url, `${project.repoUrl}/-/tags/v1.0.0`)
+    },
+  )
+})
+
+test('GitLab 无发布和标签时使用基线提交，区分仓库不可访问与分支缺失', async () => {
+  const project = { repoUrl: 'https://gitlab.example.org/team/demo' }
+  let missing = null
+  await withFetchStub(
+    async url => {
+      if (missing && url.includes(missing)) return new Response(null, { status: 404 })
+      if (url.endsWith('/branches/main')) {
+        return Response.json({ commit: { id: 'a'.repeat(40) } })
+      }
+      return Response.json([])
+    },
+    async () => {
+      const check = () => fetchLatestInfo(project, { baseline: 'main' })
+      assert.equal((await check()).kind, 'commit')
+      missing = '/branches/main'
+      assert.equal((await check()).commitError.code, 'baseline_not_found')
+      missing = '/projects/'
+      assert.equal((await check()).error.code, 'gitlab_not_found')
+    },
+  )
+})
+
+test('GitLab 双向比较区分部署落后、领先和分叉，超时不当作相同', async () => {
+  const project = { repoUrl: 'https://gitlab.example.org/team/demo' }
+  const token = 'glpat-test-token-123456'
+  const base = 'a'.repeat(40)
+  const head = 'b'.repeat(40)
+  let ahead = 0
+  let behind = 2
+  let timeout = false
+  await withFetchStub(
+    async (url, options) => {
+      assert.equal(new Headers(options.headers).get('private-token'), token)
+      const { pathname, searchParams } = new URL(url)
+      assert.equal(pathname, '/api/v4/projects/team%2Fdemo/repository/compare')
+      assert.equal(searchParams.get('straight'), 'true')
+      const from = searchParams.get('from')
+      assert.equal(searchParams.get('to'), from === base ? head : base)
+      const commits = Array(from === base ? ahead : behind).fill({ id: head })
+      return Response.json({ compare_timeout: timeout, commits })
+    },
+    async () => {
+      const compare = () => fetchCompareInfo(project, base, head, token)
+      const result = await compare()
+      assert.equal(result.status, 'behind')
+      assert.equal(result.behindBy, 2)
+      ahead = 1
+      const diverged = await compare()
+      assert.equal(diverged.status, 'diverged')
+      assert.equal(diverged.aheadBy, 1)
+      assert.equal(diverged.behindBy, 2)
+      behind = 0
+      assert.equal((await compare()).status, 'ahead')
+      timeout = true
+      assert.equal((await compare()).status, 'unknown')
+    },
+  )
+})
+
+test('GitLab 项目请求拒绝重定向、权限不足、无效响应和网络故障且不泄漏令牌', async () => {
+  const token = 'glpat-test-token-123456'
+  const project = { repoUrl: 'https://gitlab.example.org/team/demo' }
+  for (const [code, stub] of [
+    ['gitlab_redirect', async () => new Response(null, { status: 302 })],
+    ['gitlab_forbidden', async () => new Response(null, { status: 403 })],
+    ['gitlab_bad_response', async () => new Response('')],
+    ['gitlab_network', async () => Promise.reject(new Error(`timeout ${token}`))],
+  ]) {
+    const run = () => withOperationLog(() => fetchLatestInfo(project, { token }))
+    const result = await withFetchStub(stub, run)
+    assert.equal(result.value.error?.code, code)
+    assert.ok(!JSON.stringify(result).includes(token))
+  }
+})
+
 test('fetchBranchesInfo lists remote branches for the picker', async () => {
   await withFetchStub(
     async url => {
@@ -510,6 +721,143 @@ test('fetchBranchesInfo lists remote branches for the picker', async () => {
       assert.deepEqual(info.branches, ['main', 'local'])
       assert.equal(info.truncated, false)
     },
+  )
+})
+
+test('本地构建的运行镜像不随工作区切换分支，无法确认来源时不冒用 HEAD', async t => {
+  const dir = tempDirectory()
+  const originalPath = process.env.PATH
+  t.after(() => {
+    process.env.PATH = originalPath
+    fs.rmSync(dir, { recursive: true, force: true })
+  })
+  const project = { localPath: dir, repo: 'demo', repoUrl: 'https://github.com/o/demo' }
+  const store = new ProjectStore({ dataFile: path.join(dir, 'projects.json'), seed: false })
+  const git = (date, ...args) =>
+    execFileSync('git', ['-C', dir, ...args], {
+      encoding: 'utf8',
+      env: {
+        ...process.env,
+        GIT_CONFIG_GLOBAL: '/dev/null',
+        GIT_AUTHOR_DATE: date,
+        GIT_COMMITTER_DATE: date,
+        GIT_AUTHOR_NAME: 'Test',
+        GIT_COMMITTER_NAME: 'Test',
+        GIT_AUTHOR_EMAIL: 'test@example.invalid',
+        GIT_COMMITTER_EMAIL: 'test@example.invalid',
+      },
+    }).trim()
+  const before = '2025-01-01T08:00:00Z'
+  const after = '2025-01-01T10:00:00Z'
+  git(before, 'init', '-q', '-b', 'main')
+  git(before, 'remote', 'add', 'origin', project.repoUrl)
+  const commit = date => git(date, 'commit', '-q', '--allow-empty', '-m', 'test')
+  commit(before)
+  git(before, 'checkout', '-q', '-b', 'feature')
+  commit(before)
+  const built = git(before, 'rev-parse', 'HEAD')
+  git(after, 'checkout', '-q', 'main')
+  git(after, 'merge', '-q', '--ff-only', 'feature')
+  commit(after)
+  git(after, 'tag', 'v3.0.0')
+  const head = git(after, 'rev-parse', 'HEAD')
+  const imageId = `sha256:${'a'.repeat(64)}`
+  const file = (name, text) => fs.writeFileSync(path.join(dir, name), text, { mode: 0o755 })
+  file('compose.yml', 'services: {}')
+  file(
+    'docker',
+    `#!/bin/sh
+case "$*" in
+  compose*config*) cat config.json ;;
+  compose*ps*) cat ps.json ;;
+  "image inspect "*"${imageId}") cat image.json ;;
+  *) exit 1 ;;
+esac\n`,
+  )
+  process.env.PATH = `${dir}${path.delimiter}${originalPath}`
+  const config = build =>
+    file(
+      'config.json',
+      JSON.stringify({
+        services: {
+          api: { build, depends_on: { db: {} } },
+          db: { image: 'db:9.9.9' },
+        },
+      }),
+    )
+  config({ context: dir })
+  const ps = image =>
+    file(
+      'ps.json',
+      JSON.stringify([
+        {
+          Service: 'db',
+          State: 'running',
+          Image: 'db:9.9.9',
+          Labels: `org.opencontainers.image.revision=${head}`,
+        },
+        {
+          Service: 'api',
+          State: 'running',
+          Image: image,
+          Labels: `com.docker.compose.image=${imageId}`,
+        },
+      ]),
+    )
+  ps('demo-api')
+  const check = async metadata => {
+    if (metadata === undefined) fs.unlinkSync(path.join(dir, 'image.json'))
+    else file('image.json', typeof metadata === 'string' ? metadata : JSON.stringify(metadata))
+    const { local } = await inspectLocal(project)
+    assert.equal(local.commit, head)
+    const deployed = await store.resolveDeployedCommit(project, local, true, null)
+    return evaluateUpdate(
+      local,
+      { commit: head },
+      { status: 'behind', behindBy: 1 },
+      deployed,
+      'main',
+    )
+  }
+  const created = '2025-01-01T09:00:00Z'
+  const inferred = await check({ created })
+  assert.equal(inferred.commit.deployedCommit, built)
+  assert.equal(inferred.commit.deployedCommitSource, 'reflog')
+  assert.equal(inferred.commit.deployedBranch, 'feature')
+  assert.equal(inferred.available, true)
+  assert.equal(inferred.release.deployedVersion, null)
+  const revision = 'b'.repeat(40)
+  ps('demo-api:abcdef123')
+  assert.equal((await check({ created, revision })).commit.deployedCommit, revision)
+  assert.equal((await check({ created })).commit.deployedCommit, 'abcdef123')
+  ps('demo-api')
+  for (const data of [
+    { created: '2020-01-01T00:00:00Z' },
+    { created: 'invalid' },
+    {},
+    null,
+    '',
+    '{',
+    undefined,
+  ]) {
+    const result = await check(data)
+    assert.equal(result.commit.deployedUnresolved, true)
+    assert.equal(result.commit.deployedCommit, null)
+    assert.equal(result.available, false)
+  }
+  config({ context: path.dirname(dir) })
+  assert.equal((await check({ created })).commit.deployedUnresolved, true)
+  config({ context: dir })
+  git(after, 'remote', 'set-url', 'origin', 'https://github.com/other/demo')
+  assert.equal((await check({ created })).commit.deployedUnresolved, true)
+  git(after, 'remote', 'set-url', 'origin', project.repoUrl)
+  config(undefined)
+  ps('demo:latest')
+  assert.equal((await check({ created })).commit.deployedUnresolved, true)
+  assert.equal(
+    (await check({ created, revision, source: 'https://github.com/other/db' })).commit
+      .deployedCommit,
+    null,
   )
 })
 

@@ -453,7 +453,7 @@ function probePort(port, secure, host = '127.0.0.1') {
           rejectUnauthorized: false,
           headers: {
             accept: 'text/html,application/json;q=0.9,*/*;q=0.8',
-            'user-agent': `${PACKAGE}/0.1.0`,
+            'user-agent': `${PACKAGE}/0.1.1`,
           },
         },
         response => {

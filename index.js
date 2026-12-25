@@ -159,7 +159,11 @@ function sendError(response, error) {
     status = 409
   } else if (info.code === 'unknown_project' || info.code === 'unknown_credential') {
     status = 404
-  } else if (info.code.startsWith('github_') || info.code === 'compose_unavailable') {
+  } else if (
+    info.code.startsWith('github_') ||
+    info.code.startsWith('gitlab_') ||
+    info.code === 'compose_unavailable'
+  ) {
     status = 502
   } else if (info.code === 'store_unavailable' || info.code === 'credentials_unavailable') {
     status = 503
