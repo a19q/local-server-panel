@@ -6,6 +6,25 @@
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-25
+
+### 新增
+
+- GitLab 支持：凭证校验、最新 release/tag、分支列表、基线提交与双向 compare；按主机名中的 `gitlab` 标签识别 GitLab.com 与自建实例，操作日志记录 GitLab 请求。
+- 部署跟踪以运行中的 Compose 主服务为准：优先读取镜像的 `org.opencontainers.image.revision`、镜像版本或标签；本地构建可按镜像创建时间从 Git reflog 推断，并标注 `deployedBranch`；无法确认时不回退到工作区提交。
+- 部署服务合并 Compose、本机关联进程与独立容器；没有 Compose 文件时仍可通过端口发现服务。
+- 主面板窄视口（<1024px）左右面板互斥折叠并带过渡动画；点击端口地址复制；界面文案跟随 DSH 语言切换。
+- 客户端交互动效：添加表单变形展开、分支弹层径向展开、检查/更新流光边框、项目卡折叠展开、停止确认分裂/收回、复制成功反馈，并适配 `prefers-reduced-motion`。
+
+### 变更
+
+- Compose 配置变为可选，缺少 Compose 文件不再报错。
+- CI 矩阵改为最低支持与最新版本（Node.js 20/26），macOS 使用 Intel runner。
+
+### 文档
+
+- 更新 README、ARCHITECTURE 与 AGENTS.md。
+
 ## [0.1.0] - 2026-12-18
 
 首个公开版本。
@@ -31,5 +50,6 @@
 - 只支持 TCP；Docker Desktop 代理进程可能缺少 `cwd`，停止端口通常只停掉宿主转发进程。
 - 令牌为明文，安全性仅依赖文件权限；端口探测不校验 TLS 证书。
 
-[Unreleased]: https://github.com/a19q/local-server-panel/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/a19q/local-server-panel/compare/v0.1.1...HEAD
+[0.1.1]: https://github.com/a19q/local-server-panel/releases/tag/v0.1.1
 [0.1.0]: https://github.com/a19q/local-server-panel/releases/tag/v0.1.0
