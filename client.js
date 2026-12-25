@@ -1729,6 +1729,10 @@ window.__ModuleLoader__.load({
           maxHeight,
           top: undefined,
           bottom: Math.max(margin, rootRect.bottom - rect.top + 4),
+          originX: Math.round(
+            Math.min(Math.max(rect.left + rect.width / 2 - rootRect.left - left, 0), width),
+          ),
+          originY: 'calc(100% + 6px)',
         }
       }
       return {
@@ -1737,6 +1741,10 @@ window.__ModuleLoader__.load({
         maxHeight,
         top: rect.bottom - rootRect.top + 4,
         bottom: undefined,
+        originX: Math.round(
+          Math.min(Math.max(rect.left + rect.width / 2 - rootRect.left - left, 0), width),
+        ),
+        originY: '-6px',
       }
     }
 
@@ -2069,7 +2077,9 @@ window.__ModuleLoader__.load({
                               'button',
                               {
                                 type: 'button',
-                                className: 'lsp-btn lsp-btn--ghost lsp-btn--small',
+                                className: testing
+                                  ? 'lsp-btn lsp-btn--ghost lsp-btn--small lsp-beam'
+                                  : 'lsp-btn lsp-btn--ghost lsp-btn--small',
                                 disabled: testing,
                                 onClick: () => testCredential(entry.host),
                               },
@@ -2301,6 +2311,8 @@ window.__ModuleLoader__.load({
 
       // --- 添加项目 / 凭证 -------------------------------------------------
       const [formOpen, setFormOpen] = useState(false)
+      // 动态岛展开起点：按钮宽度与展开后的弹层宽度，用于宽度先行、高度后跟。
+      const [formOrigin, setFormOrigin] = useState({ trigger: 120, popover: 430 })
       const [repoUrl, setRepoUrl] = useState('')
       const [localPath, setLocalPath] = useState('')
       const [formError, setFormError] = useState(null)
@@ -2310,6 +2322,13 @@ window.__ModuleLoader__.load({
       const { credentialsData, loadCredentials } = useCredentials(t, panelActive)
       const deployHeadRef = useRef(null)
       const popoverRef = useRef(null)
+
+      // --- 液态融合 / 果冻反馈 ----------------------------------------------
+      const [morphKey, setMorphKey] = useState('')
+      const confirmKeyRef = useRef('')
+      const morphTimer = useRef(null)
+      const [copiedAddress, setCopiedAddress] = useState('')
+      const copiedTimer = useRef(null)
 
       // --- Toast -----------------------------------------------------------
       const flash = useCallback((text, kind) => {
@@ -2325,6 +2344,8 @@ window.__ModuleLoader__.load({
         () => () => {
           if (toastTimer.current !== null) window.clearTimeout(toastTimer.current)
           if (confirmTimer.current !== null) window.clearTimeout(confirmTimer.current)
+          if (morphTimer.current !== null) window.clearTimeout(morphTimer.current)
+          if (copiedTimer.current !== null) window.clearTimeout(copiedTimer.current)
         },
         [],
       )
@@ -2423,25 +2444,50 @@ window.__ModuleLoader__.load({
       }, [mode])
 
       // --- 停止确认 --------------------------------------------------------
+      // 取消时让「停止」按钮以弹性收回动画重新出现，与分裂动画配对。
+      const playMorphBack = useCallback(key => {
+        if (morphTimer.current !== null) window.clearTimeout(morphTimer.current)
+        setMorphKey(key)
+        morphTimer.current = window.setTimeout(() => {
+          morphTimer.current = null
+          setMorphKey('')
+        }, 340)
+      }, [])
+
       const clearConfirm = useCallback(() => {
         if (confirmTimer.current !== null) {
           window.clearTimeout(confirmTimer.current)
           confirmTimer.current = null
         }
+        const previous = confirmKeyRef.current
+        confirmKeyRef.current = ''
         setConfirmKey('')
         setForceKey('')
-      }, [])
+        if (previous) playMorphBack(previous)
+      }, [playMorphBack])
 
-      const armConfirm = useCallback(key => {
-        if (confirmTimer.current !== null) window.clearTimeout(confirmTimer.current)
-        setConfirmKey(key)
-        setForceKey('')
-        // 3 秒内没有再次点击就自动取消，避免误停。
-        confirmTimer.current = window.setTimeout(() => {
-          confirmTimer.current = null
-          setConfirmKey('')
-        }, CONFIRM_MS)
-      }, [])
+      const armConfirm = useCallback(
+        key => {
+          if (confirmTimer.current !== null) window.clearTimeout(confirmTimer.current)
+          if (morphTimer.current !== null) {
+            window.clearTimeout(morphTimer.current)
+            morphTimer.current = null
+          }
+          confirmKeyRef.current = key
+          setMorphKey('')
+          setConfirmKey(key)
+          setForceKey('')
+          // 3 秒内没有再次点击就自动取消，避免误停。
+          confirmTimer.current = window.setTimeout(() => {
+            confirmTimer.current = null
+            const previous = confirmKeyRef.current
+            confirmKeyRef.current = ''
+            setConfirmKey('')
+            if (previous) playMorphBack(previous)
+          }, CONFIRM_MS)
+        },
+        [playMorphBack],
+      )
 
       useEffect(() => {
         if (confirmKey === '' && forceKey === '') return undefined
@@ -2531,6 +2577,15 @@ window.__ModuleLoader__.load({
       }, [])
 
       const openForm = useCallback(() => {
+        const head = deployHeadRef.current
+        const trigger = head?.querySelector?.('.lsp-panel-trigger')
+        const triggerWidth = trigger?.getBoundingClientRect?.().width || 120
+        const headWidth = head?.getBoundingClientRect?.().width || 480
+        const popoverWidth = Math.min(430, Math.max(220, headWidth - 24))
+        setFormOrigin({
+          trigger: Math.round(triggerWidth),
+          popover: Math.round(popoverWidth),
+        })
         setFormOpen(true)
         setFormError(null)
         // 窄视口下端口列表展开时，添加表单藏在收起的部署区里，需要同时展开它。
@@ -2757,6 +2812,16 @@ window.__ModuleLoader__.load({
         }
       }, [formOpen, closeForm])
 
+      // 表单弹层常驻挂载以保证展开/收起时内容连续，打开时手动聚焦输入框。
+      useEffect(() => {
+        if (!formOpen) return undefined
+        const frame = window.requestAnimationFrame(() => {
+          const input = popoverRef.current?.querySelector('input')
+          if (input && typeof input.focus === 'function') input.focus()
+        })
+        return () => window.cancelAnimationFrame(frame)
+      }, [formOpen])
+
       // --- 端口：复制 / 停止 ----------------------------------------------
       const copyPortAddress = useCallback(
         async text => {
@@ -2768,6 +2833,12 @@ window.__ModuleLoader__.load({
           try {
             await clip.writeText(text)
             flash(fmt(t('ports.copyDone'), { text }))
+            setCopiedAddress(text)
+            if (copiedTimer.current !== null) window.clearTimeout(copiedTimer.current)
+            copiedTimer.current = window.setTimeout(() => {
+              copiedTimer.current = null
+              setCopiedAddress('')
+            }, 900)
           } catch {
             flash(t('ports.copyFail'), 'error')
           }
@@ -2832,6 +2903,7 @@ window.__ModuleLoader__.load({
         )
         const pending = pendingUpdateId === project.id
         const checking = checkingId === project.id
+        const beaming = checking || pending
         const removing = removingId === project.id
         const confirmRemove = confirmRemoveId === idKey
 
@@ -3012,7 +3084,7 @@ window.__ModuleLoader__.load({
 
         const versionBand = h(
           'div',
-          { className: 'lsp-band' },
+          { className: 'lsp-band lsp-band--version' },
           versionBlock(
             t('row.currentVersion'),
             versionText(local.version, t),
@@ -3248,7 +3320,7 @@ window.__ModuleLoader__.load({
           ? h(
               'span',
               {
-                className: 'lsp-oplog-toggle lsp-oplog-toggle--loading',
+                className: 'lsp-oplog-toggle lsp-oplog-toggle--loading lsp-beam',
                 role: 'status',
                 'aria-busy': 'true',
               },
@@ -3376,7 +3448,7 @@ window.__ModuleLoader__.load({
         return h(
           'article',
           {
-            className: 'lsp-project',
+            className: beaming ? 'lsp-project lsp-project--beam' : 'lsp-project',
             key: project.id,
           },
           h('div', { className: 'lsp-project-head' }, headMain, projectSide),
@@ -3408,102 +3480,100 @@ window.__ModuleLoader__.load({
       }
 
       // --- 添加项目表单 ----------------------------------------------------
-      const form = formOpen
-        ? h(
-            'form',
-            { className: 'lsp-form', onSubmit: submit },
+      // 始终挂载表单：展开/收起动画期间内容保持连续，收起时由 inert 阻止交互。
+      const form = h(
+        'form',
+        { className: 'lsp-form', onSubmit: submit },
+        h(
+          'div',
+          { className: 'lsp-popover-head' },
+          h(
+            'div',
+            { className: 'lsp-popover-heading' },
+            h('h2', { className: 'lsp-form-title' }, t('form.title')),
+          ),
+          h(
+            'button',
+            {
+              type: 'button',
+              className: 'lsp-popover-close',
+              'aria-label': t('panel.close'),
+              title: t('panel.close'),
+              onClick: closeForm,
+            },
+            h(CloseIcon),
+          ),
+        ),
+        h(
+          'div',
+          { className: 'lsp-form-grid' },
+          h(
+            'label',
+            { className: 'lsp-field' },
+            h('span', null, t('form.repoLabel')),
+            h('input', {
+              type: 'text',
+              inputMode: 'url',
+              autoCapitalize: 'none',
+              autoCorrect: 'off',
+              value: repoUrl,
+              placeholder: t('form.repoPlaceholder'),
+              spellCheck: false,
+              onChange: event => setRepoUrl(event.target.value),
+            }),
+          ),
+          h(
+            'label',
+            { className: 'lsp-field' },
+            h('span', null, t('form.pathLabel')),
             h(
               'div',
-              { className: 'lsp-popover-head' },
-              h(
-                'div',
-                { className: 'lsp-popover-heading' },
-                h('h2', { className: 'lsp-form-title' }, t('form.title')),
-              ),
-              h(
-                'button',
-                {
-                  type: 'button',
-                  className: 'lsp-popover-close',
-                  'aria-label': t('panel.close'),
-                  title: t('panel.close'),
-                  onClick: closeForm,
-                },
-                h(CloseIcon),
-              ),
-            ),
-            h(
-              'div',
-              { className: 'lsp-form-grid' },
-              h(
-                'label',
-                { className: 'lsp-field' },
-                h('span', null, t('form.repoLabel')),
-                h('input', {
-                  type: 'text',
-                  inputMode: 'url',
-                  autoCapitalize: 'none',
-                  autoCorrect: 'off',
-                  value: repoUrl,
-                  placeholder: t('form.repoPlaceholder'),
-                  autoFocus: true,
-                  spellCheck: false,
-                  onChange: event => setRepoUrl(event.target.value),
-                }),
-              ),
-              h(
-                'label',
-                { className: 'lsp-field' },
-                h('span', null, t('form.pathLabel')),
-                h(
-                  'div',
-                  { className: 'lsp-field-row' },
-                  h('input', {
-                    type: 'text',
-                    value: localPath,
-                    placeholder: t('form.pathPlaceholder'),
-                    spellCheck: false,
-                    onChange: event => setLocalPath(event.target.value),
-                  }),
-                  h(
-                    'button',
-                    {
-                      type: 'button',
-                      className: 'lsp-btn lsp-btn--ghost',
-                      disabled: picking,
-                      onClick: pickDirectory,
-                    },
-                    picking ? t('form.picking') : t('form.pick'),
-                  ),
-                ),
-              ),
-            ),
-            h('p', { className: 'lsp-hint' }, t('form.pathHint')),
-            formError ? h('p', { className: 'lsp-form-error', role: 'alert' }, formError) : null,
-            h(
-              'div',
-              { className: 'lsp-form-actions' },
+              { className: 'lsp-field-row' },
+              h('input', {
+                type: 'text',
+                value: localPath,
+                placeholder: t('form.pathPlaceholder'),
+                spellCheck: false,
+                onChange: event => setLocalPath(event.target.value),
+              }),
               h(
                 'button',
                 {
                   type: 'button',
                   className: 'lsp-btn lsp-btn--ghost',
-                  onClick: closeForm,
+                  disabled: picking,
+                  onClick: pickDirectory,
                 },
-                t('form.cancel'),
-              ),
-              h(
-                'button',
-                {
-                  type: 'submit',
-                  className: 'lsp-btn lsp-btn--primary',
-                  disabled: submitting,
-                },
-                submitting ? t('form.adding') : t('form.submit'),
+                picking ? t('form.picking') : t('form.pick'),
               ),
             ),
-          )
-        : null
+          ),
+        ),
+        h('p', { className: 'lsp-hint' }, t('form.pathHint')),
+        formError ? h('p', { className: 'lsp-form-error', role: 'alert' }, formError) : null,
+        h(
+          'div',
+          { className: 'lsp-form-actions' },
+          h(
+            'button',
+            {
+              type: 'button',
+              className: 'lsp-btn lsp-btn--ghost',
+              onClick: closeForm,
+            },
+            t('form.cancel'),
+          ),
+          h(
+            'button',
+            {
+              type: 'submit',
+              className: 'lsp-btn lsp-btn--primary',
+              disabled: submitting,
+            },
+            submitting ? t('form.adding') : t('form.submit'),
+          ),
+        ),
+      )
 
       const scanPorts = useCallback(async () => {
         setPortsScanning(true)
@@ -3631,7 +3701,7 @@ window.__ModuleLoader__.load({
               {
                 key: 'force',
                 type: 'button',
-                className: 'lsp-btn lsp-btn--danger lsp-btn--small',
+                className: 'lsp-btn lsp-btn--danger lsp-btn--small lsp-morph-item',
                 disabled: portBusy,
                 'aria-label': fmt(t('ports.ariaForce'), { pid: item.pid }),
                 onClick: () => void stop(item, true),
@@ -3643,7 +3713,7 @@ window.__ModuleLoader__.load({
               {
                 key: 'cancel-force',
                 type: 'button',
-                className: 'lsp-btn lsp-btn--ghost lsp-btn--small',
+                className: 'lsp-btn lsp-btn--ghost lsp-btn--small lsp-morph-item',
                 onClick: () => clearConfirm(),
               },
               t('ports.cancel'),
@@ -3656,7 +3726,7 @@ window.__ModuleLoader__.load({
               {
                 key: 'confirm',
                 type: 'button',
-                className: 'lsp-btn lsp-btn--danger lsp-btn--small',
+                className: 'lsp-btn lsp-btn--danger lsp-btn--small lsp-morph-item',
                 disabled: portBusy,
                 'aria-label': fmt(t('ports.ariaConfirm'), { pid: item.pid }),
                 onClick: () => void stop(item, false),
@@ -3668,7 +3738,7 @@ window.__ModuleLoader__.load({
               {
                 key: 'cancel-confirm',
                 type: 'button',
-                className: 'lsp-btn lsp-btn--ghost lsp-btn--small',
+                className: 'lsp-btn lsp-btn--ghost lsp-btn--small lsp-morph-item',
                 onClick: () => clearConfirm(),
               },
               t('ports.cancel'),
@@ -3681,7 +3751,10 @@ window.__ModuleLoader__.load({
               {
                 key: 'stop',
                 type: 'button',
-                className: 'lsp-btn lsp-btn--danger lsp-btn--small',
+                className:
+                  morphKey === portKey
+                    ? 'lsp-btn lsp-btn--danger lsp-btn--small lsp-morph-back'
+                    : 'lsp-btn lsp-btn--danger lsp-btn--small',
                 disabled: item.pid === null || item.pid === 0 || portBusy,
                 title: t('ports.tooltipStop'),
                 'aria-label': fmt(t('ports.ariaStop'), { port: item.port }),
@@ -3764,7 +3837,10 @@ window.__ModuleLoader__.load({
                       {
                         key: address,
                         type: 'button',
-                        className: 'lsp-port-address',
+                        className:
+                          copiedAddress === address
+                            ? 'lsp-port-address lsp-port-address--copied'
+                            : 'lsp-port-address',
                         title: label,
                         'aria-label': label,
                         onClick: () => void copyPortAddress(address),
@@ -3824,7 +3900,18 @@ window.__ModuleLoader__.load({
               : null,
             hint,
           ),
-          actions.length > 0 ? h('div', { className: 'lsp-port-actions' }, actions) : null,
+          actions.length > 0
+            ? h(
+                'div',
+                {
+                  className:
+                    confirming || forcing
+                      ? 'lsp-port-actions lsp-port-actions--split'
+                      : 'lsp-port-actions',
+                },
+                actions,
+              )
+            : null,
         )
       }
 
@@ -4142,20 +4229,32 @@ window.__ModuleLoader__.load({
               h('span', null, formOpen ? t('form.cancel') : t('deploy.add')),
             ),
           ),
-          formOpen
-            ? h(
+          h(
+            'div',
+            {
+              id: 'lsp-deploy-popover',
+              className: 'lsp-popover lsp-popover--morph',
+              'data-open': formOpen ? 'true' : 'false',
+              role: 'dialog',
+              'aria-label': t('form.title'),
+              'aria-hidden': formOpen ? undefined : 'true',
+              inert: formOpen ? undefined : '',
+              ref: popoverRef,
+              style: {
+                '--lsp-trigger-width': `${formOrigin.trigger}px`,
+                '--lsp-popover-width': `${formOrigin.popover}px`,
+              },
+            },
+            h(
+              'div',
+              { className: 'lsp-popover-morph-inner' },
+              h(
                 'div',
-                {
-                  id: 'lsp-deploy-popover',
-                  key: 'form',
-                  className: 'lsp-popover',
-                  role: 'dialog',
-                  'aria-label': t('form.title'),
-                  ref: popoverRef,
-                },
-                form,
-              )
-            : null,
+                { className: 'lsp-popover-morph-clip' },
+                h('div', { className: 'lsp-popover-morph-content' }, form),
+              ),
+            ),
+          ),
         ),
         h(
           'div',
@@ -4282,6 +4381,8 @@ window.__ModuleLoader__.load({
                   bottom: branchPicker.bottom,
                   width: branchPicker.width,
                   maxHeight: branchPicker.maxHeight,
+                  '--lsp-reveal-x': `${branchPicker.originX ?? branchPicker.width / 2}px`,
+                  '--lsp-reveal-y': branchPicker.originY ?? '-6px',
                 },
               },
               h(
@@ -4355,8 +4456,7 @@ window.__ModuleLoader__.load({
           h(
             'div',
             {
-              className:
-                narrow && expandedSection === 'ports' ? 'lsp-body lsp-body--ports' : 'lsp-body',
+              className: 'lsp-body',
               'data-narrow': narrow ? 'true' : 'false',
             },
             deploymentsColumn,
@@ -4546,6 +4646,18 @@ body[data-ds-dark-theme] .lsp-ports {
 }
 .lsp-btn--ghost { background: transparent; }
 .lsp-btn--ghost:hover:not(:disabled) { background: var(--dsw-alias-interactive-bg-hover); }
+.lsp-panel-trigger {
+  transition:
+    transform 200ms cubic-bezier(0.34, 1.56, 0.64, 1),
+    background-color 140ms ease,
+    border-color 140ms ease,
+    color 140ms ease;
+}
+.lsp-panel-trigger:active { transform: scaleX(1.05) scaleY(0.9); }
+.lsp-panel-trigger svg {
+  transition: transform 240ms cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+.lsp-panel-trigger:active svg { transform: rotate(45deg); }
 .lsp-panel-trigger[aria-expanded='true'] {
   border-color: color-mix(in srgb, var(--dsw-alias-brand-primary) 40%, transparent);
   background: color-mix(in srgb, var(--dsw-alias-brand-primary) 12%, transparent);
@@ -4648,6 +4760,10 @@ body[data-ds-dark-theme] .lsp-stats {
 .lsp-stat:first-child { border-left: 0; }
 .lsp-stat--button { cursor: pointer; }
 .lsp-stat--button:hover { background: var(--dsw-alias-interactive-bg-hover); }
+.lsp-stat--button {
+  transition: transform 180ms cubic-bezier(0.34, 1.56, 0.64, 1), background-color 140ms ease;
+}
+.lsp-stat--button:active { transform: scale(0.985); }
 .lsp-stat--button:focus-visible {
   outline: 2px solid var(--dsw-alias-brand-primary);
   outline-offset: -2px;
@@ -4685,16 +4801,22 @@ body[data-ds-dark-theme] .lsp-stats {
 /* 与 DSH 侧栏自动隐藏的阈值一致：视口窄于 1024px 时切换为左右手风琴。 */
 @media (max-width: 1023px) {
   .lsp-body {
-    grid-template-columns: minmax(0, 1fr) 46px;
-    grid-template-rows: minmax(0, 1fr);
+    display: flex;
     gap: 10px;
   }
-  /* 端口展开时，部署收缩到左侧窄条，端口占满右侧。 */
-  .lsp-body--ports { grid-template-columns: 46px minmax(0, 1fr); }
+  /* 用 flex 增长/收缩动画代替瞬间切换列宽：展开侧内容随宽度变化滑入淡入。 */
   .lsp-deployments,
-  .lsp-ports { height: 100%; }
+  .lsp-ports {
+    height: 100%;
+    flex: 1 1 0;
+    min-width: 0;
+    transition: flex 360ms cubic-bezier(0.22, 0.8, 0.24, 1);
+  }
   .lsp-deployments[data-expanded='false'],
-  .lsp-ports[data-expanded='false'] { min-width: 0; overflow: hidden; }
+  .lsp-ports[data-expanded='false'] {
+    flex: 0 0 46px;
+    overflow: hidden;
+  }
   .lsp-deployments[data-expanded='false'] .lsp-deployments-body,
   .lsp-deployments[data-expanded='false'] .lsp-popover,
   .lsp-deployments[data-expanded='false'] .lsp-section-actions,
@@ -4717,6 +4839,37 @@ body[data-ds-dark-theme] .lsp-stats {
     padding: 0;
     border-bottom: none;
   }
+  /* 展开动画期间列宽仍很窄，标题行保持单行裁切，避免头部高度抖动。 */
+  .lsp-deployments-head,
+  .lsp-ports-head { flex-wrap: nowrap; }
+  .lsp-section-heading,
+  .lsp-ports-titleline {
+    flex: 1 1 auto;
+    flex-wrap: nowrap;
+    min-width: 0;
+    overflow: hidden;
+  }
+  .lsp-section-title,
+  .lsp-live-badge { flex: none; white-space: nowrap; }
+  .lsp-section-hint {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .lsp-section-actions {
+    flex: 0 1 auto;
+    flex-wrap: nowrap;
+    min-width: 0;
+    overflow: hidden;
+  }
+  .lsp-ports-head > .lsp-caption {
+    flex: 0 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
   /* 收缩后的窄条只保留居中的展开箭头，不再显示竖排标题文字。 */
   .lsp-deployments[data-expanded='false'] .lsp-section-toggle,
   .lsp-ports[data-expanded='false'] .lsp-section-toggle {
@@ -4724,9 +4877,56 @@ body[data-ds-dark-theme] .lsp-stats {
     justify-content: center;
     width: 100%;
     height: 100%;
+    border-radius: 10px;
+    transition: background-color 140ms ease;
+    animation: lsp-narrow-strip-in 300ms cubic-bezier(0.34, 1.4, 0.64, 1) 100ms both;
+  }
+  .lsp-deployments[data-expanded='false'] .lsp-section-toggle:hover,
+  .lsp-ports[data-expanded='false'] .lsp-section-toggle:hover {
+    background: var(--dsw-alias-interactive-bg-hover);
+  }
+  .lsp-deployments[data-expanded='false'] .lsp-section-toggle:hover .lsp-chevron,
+  .lsp-ports[data-expanded='false'] .lsp-section-toggle:hover .lsp-chevron {
+    color: var(--dsw-alias-brand-primary);
+  }
+  /* 箭头朝展开方向轻推；按下时轻微压缩，给出可点击反馈。 */
+  .lsp-deployments[data-expanded='false'] .lsp-section-toggle:hover .lsp-chevron {
+    translate: 3px 0;
+  }
+  .lsp-ports[data-expanded='false'] .lsp-section-toggle:hover .lsp-chevron {
+    translate: -3px 0;
+  }
+  .lsp-deployments[data-expanded='false'] .lsp-section-toggle:active .lsp-chevron,
+  .lsp-ports[data-expanded='false'] .lsp-section-toggle:active .lsp-chevron {
+    scale: 0.84;
   }
   .lsp-deployments[data-expanded='false'] .lsp-chevron { transform: rotate(-90deg); }
   .lsp-ports[data-expanded='false'] .lsp-chevron { transform: rotate(90deg); }
+  /* 展开侧内容在列宽变化后滑入，避免瞬间铺满。 */
+  .lsp-deployments[data-expanded='true'] .lsp-deployments-body,
+  .lsp-deployments[data-expanded='true'] .lsp-section-heading,
+  .lsp-deployments[data-expanded='true'] .lsp-section-actions {
+    animation: lsp-narrow-in-left 280ms cubic-bezier(0.22, 0.8, 0.24, 1) 80ms both;
+  }
+  .lsp-ports[data-expanded='true'] .lsp-ports-body,
+  .lsp-ports[data-expanded='true'] .lsp-ports-titleline,
+  .lsp-ports[data-expanded='true'] .lsp-ports-toolbar,
+  .lsp-ports[data-expanded='true'] .lsp-ports-alert,
+  .lsp-ports[data-expanded='true'] .lsp-ports-foot {
+    animation: lsp-narrow-in-right 280ms cubic-bezier(0.22, 0.8, 0.24, 1) 80ms both;
+  }
+  @keyframes lsp-narrow-strip-in {
+    from { opacity: 0; transform: scale(0.86); }
+    to { opacity: 1; transform: scale(1); }
+  }
+  @keyframes lsp-narrow-in-left {
+    from { opacity: 0; transform: translateX(-14px); }
+    to { opacity: 1; transform: none; }
+  }
+  @keyframes lsp-narrow-in-right {
+    from { opacity: 0; transform: translateX(14px); }
+    to { opacity: 1; transform: none; }
+  }
 }
 .lsp-deployments {
   position: relative;
@@ -4790,11 +4990,59 @@ body[data-ds-dark-theme] .lsp-stats {
 /* 卡片保持自身高度，由列表滚动，而不是被 flex 压扁。 */
 .lsp-project-list > * { flex: 0 0 auto; }
 .lsp-project {
+  position: relative;
   border: 1px solid color-mix(in srgb, var(--dsw-alias-border-l1) 76%, transparent);
   border-radius: 10px;
   background: color-mix(in srgb, var(--dsw-alias-bg-base) 62%, transparent);
   overflow: hidden;
   transition: border-color 140ms ease, background-color 140ms ease;
+}
+/* 流光边框：检查更新 / 更新进行中的项目卡，两束光相隔 180° 顺时针绕行。 */
+@property --lsp-beam-angle {
+  syntax: '<angle>';
+  inherits: false;
+  initial-value: 0deg;
+}
+.lsp-beam { position: relative; }
+.lsp-project::before,
+.lsp-beam::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  padding: 1.5px;
+  border-radius: inherit;
+  background: conic-gradient(
+    from var(--lsp-beam-angle),
+    transparent 0deg,
+    transparent 18deg,
+    rgba(34, 211, 238, 0.55) 44deg,
+    #22d3ee 58deg,
+    #3b82f6 62deg,
+    transparent 62.6deg,
+    transparent 180deg,
+    transparent 198deg,
+    rgba(192, 132, 252, 0.55) 224deg,
+    #c084fc 238deg,
+    #ec4899 242deg,
+    transparent 242.6deg
+  );
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  mask-composite: exclude;
+  opacity: 0;
+  transition: opacity 320ms ease;
+  pointer-events: none;
+  animation: lsp-beam-spin 2.37s linear infinite paused;
+}
+.lsp-project--beam::before,
+.lsp-beam::before {
+  opacity: 1;
+  animation-play-state: running;
+}
+@keyframes lsp-beam-spin {
+  to { --lsp-beam-angle: 360deg; }
 }
 .lsp-project:hover {
   border-color: color-mix(in srgb, var(--dsw-alias-border-l2) 80%, transparent);
@@ -4868,7 +5116,15 @@ body[data-ds-dark-theme] .lsp-stats {
 }
 .lsp-project-path { color: var(--dsw-alias-label-tertiary); }
 .lsp-project-side { display: flex; flex: none; align-items: center; gap: 6px; }
-.lsp-chevron { flex: none; color: var(--dsw-alias-label-tertiary); transition: transform 150ms ease; }
+.lsp-chevron {
+  flex: none;
+  color: var(--dsw-alias-label-tertiary);
+  transition:
+    transform 150ms ease,
+    translate 180ms cubic-bezier(0.34, 1.56, 0.64, 1),
+    scale 180ms cubic-bezier(0.34, 1.56, 0.64, 1),
+    color 140ms ease;
+}
 .lsp-chevron--open { transform: rotate(180deg); }
 
 .lsp-pill {
@@ -4894,7 +5150,7 @@ body[data-ds-dark-theme] .lsp-stats {
   grid-template-rows: 0fr;
   opacity: 0;
   transition:
-    grid-template-rows 260ms cubic-bezier(0.22, 0.7, 0.3, 1),
+    grid-template-rows 420ms cubic-bezier(0.22, 0.7, 0.3, 1),
     opacity 180ms ease;
 }
 .lsp-project-body-wrap[data-open='true'] {
@@ -4909,11 +5165,48 @@ body[data-ds-dark-theme] .lsp-stats {
   padding: 0 12px 12px;
 }
 .lsp-band {
+  position: relative;
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
   gap: 10px 20px;
   padding-top: 12px;
   border-top: 1px solid var(--dsw-alias-border-l1);
+}
+/* 空间折叠：展开时三段沿横向折痕依次折开，折痕阴影随纸面展平淡出。 */
+.lsp-band::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: -1px;
+  z-index: 1;
+  height: 16px;
+  border-radius: inherit;
+  background: linear-gradient(to bottom, rgba(15, 23, 42, 0.22), transparent);
+  opacity: 0;
+  pointer-events: none;
+}
+body[data-ds-dark-theme] .lsp-band::after {
+  background: linear-gradient(to bottom, rgba(0, 0, 0, 0.55), transparent);
+}
+.lsp-project-body-wrap[data-open='true'] .lsp-band {
+  animation: lsp-fold-in 460ms cubic-bezier(0.22, 0.8, 0.24, 1) both;
+}
+.lsp-project-body-wrap[data-open='true'] .lsp-band--version { animation-delay: 20ms; }
+.lsp-project-body-wrap[data-open='true'] .lsp-band--commit { animation-delay: 90ms; }
+.lsp-project-body-wrap[data-open='true'] .lsp-band--detail { animation-delay: 160ms; }
+.lsp-project-body-wrap[data-open='true'] .lsp-band::after {
+  animation: lsp-fold-shadow 520ms ease-out both;
+}
+@keyframes lsp-fold-in {
+  0% { opacity: 0; transform: perspective(540px) rotateX(-68deg); }
+  70% { opacity: 1; transform: perspective(540px) rotateX(4deg); }
+  100% { opacity: 1; transform: perspective(540px) rotateX(0deg); }
+}
+@keyframes lsp-fold-shadow {
+  0% { opacity: 0.85; }
+  65% { opacity: 0.3; }
+  100% { opacity: 0; }
 }
 .lsp-block { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .lsp-block-label { color: var(--dsw-alias-label-tertiary); font-size: 10.5px; line-height: 15px; }
@@ -4993,6 +5286,8 @@ body[data-ds-dark-theme] .lsp-stats {
   color: var(--dsw-alias-label-tertiary);
 }
 .lsp-branch-popover {
+  --lsp-reveal-x: 50%;
+  --lsp-reveal-y: -6px;
   position: absolute;
   z-index: 30;
   overflow: auto;
@@ -5004,6 +5299,12 @@ body[data-ds-dark-theme] .lsp-stats {
     0 2px 6px rgba(15, 23, 42, 0.08),
     0 10px 28px -10px rgba(15, 23, 42, 0.32);
   font-size: 11.5px;
+  /* 径向展开：以触发输入框为圆心扩散，替代缩放弹入。 */
+  animation: lsp-reveal 300ms cubic-bezier(0.22, 0.8, 0.24, 1) both;
+}
+@keyframes lsp-reveal {
+  from { clip-path: circle(0% at var(--lsp-reveal-x) var(--lsp-reveal-y)); }
+  to { clip-path: circle(200% at var(--lsp-reveal-x) var(--lsp-reveal-y)); }
 }
 body[data-ds-dark-theme] .lsp-branch-popover {
   border-color: rgba(255, 255, 255, 0.16);
@@ -5231,6 +5532,59 @@ body[data-ds-dark-theme] .lsp-popover {
   background:
     linear-gradient(150deg, rgba(255, 255, 255, 0.08), rgba(255, 255, 255, 0.02) 55%, rgba(255, 255, 255, 0.04)),
     color-mix(in srgb, var(--dsw-alias-bg-layer-1) 92%, var(--dsw-alias-bg-base));
+}
+/* 动态岛变形：添加项目胶囊展开为表单弹层，宽度先变，80ms 后高度跟上并轻微回弹。 */
+.lsp-popover.lsp-popover--morph {
+  width: var(--lsp-trigger-width, 120px);
+  max-width: none;
+  max-height: none;
+  padding: 0;
+  overflow: hidden;
+  visibility: hidden;
+  pointer-events: none;
+  animation: none;
+  transition:
+    width 260ms cubic-bezier(0.32, 0.72, 0.24, 1) 40ms,
+    visibility 0s linear 320ms,
+    box-shadow 220ms ease,
+    border-color 220ms ease;
+}
+.lsp-popover.lsp-popover--morph[data-open='true'] {
+  width: var(--lsp-popover-width, min(430px, calc(100% - 24px)));
+  visibility: visible;
+  pointer-events: auto;
+  transition:
+    width 320ms cubic-bezier(0.32, 0.72, 0.24, 1),
+    visibility 0s linear 0s,
+    box-shadow 220ms ease,
+    border-color 220ms ease;
+}
+.lsp-popover-morph-inner {
+  display: grid;
+  grid-template-rows: 0fr;
+  transition: grid-template-rows 160ms ease;
+}
+.lsp-popover--morph[data-open='true'] .lsp-popover-morph-inner {
+  grid-template-rows: 1fr;
+  transition: grid-template-rows 380ms cubic-bezier(0.34, 1.28, 0.52, 1) 80ms;
+}
+.lsp-popover-morph-clip { min-height: 0; overflow: hidden; }
+.lsp-popover-morph-content {
+  width: var(--lsp-popover-width, min(430px, calc(100% - 24px)));
+  max-height: min(440px, 56vh);
+  overflow: auto;
+  padding: 14px;
+  transform: scale(0.94);
+  transform-origin: top right;
+  opacity: 0.4;
+  transition: transform 160ms ease, opacity 120ms ease;
+}
+.lsp-popover--morph[data-open='true'] .lsp-popover-morph-content {
+  transform: none;
+  opacity: 1;
+  transition:
+    transform 420ms cubic-bezier(0.34, 1.56, 0.64, 1) 80ms,
+    opacity 200ms ease 80ms;
 }
 @keyframes lsp-pop-in {
   from { opacity: 0; transform: translateY(-6px) scale(0.985); }
@@ -5480,7 +5834,12 @@ body[data-ds-dark-theme] .lsp-popover {
   font-size: 11px;
   white-space: nowrap;
   cursor: pointer;
+  transition:
+    transform 200ms cubic-bezier(0.34, 1.56, 0.64, 1),
+    background-color 140ms ease,
+    color 140ms ease;
 }
+.lsp-seg-btn:active { transform: scaleX(1.05) scaleY(0.9); }
 .lsp-seg-btn:hover { color: var(--dsw-alias-label-primary); }
 .lsp-seg-btn[aria-pressed='true'] {
   background: var(--dsw-alias-bg-layer-2);
@@ -5527,7 +5886,13 @@ body[data-ds-dark-theme] .lsp-popover {
   font-size: 11px;
   white-space: nowrap;
   cursor: pointer;
+  transition:
+    transform 200ms cubic-bezier(0.34, 1.56, 0.64, 1),
+    border-color 140ms ease,
+    background-color 140ms ease,
+    color 140ms ease;
 }
+.lsp-toggle:active { transform: scaleX(1.05) scaleY(0.9); }
 .lsp-toggle:hover { border-color: var(--dsw-alias-label-secondary); }
 .lsp-toggle[aria-pressed='true'] {
   background: color-mix(in srgb, var(--dsw-alias-brand-primary) 12%, transparent);
@@ -5690,6 +6055,10 @@ body[data-ds-dark-theme] .lsp-popover {
   line-height: 16px;
   text-align: left;
   cursor: pointer;
+  transition:
+    transform 180ms cubic-bezier(0.34, 1.56, 0.64, 1),
+    border-color 140ms ease,
+    background-color 140ms ease;
 }
 .lsp-port-address span {
   min-width: 0;
@@ -5702,9 +6071,26 @@ body[data-ds-dark-theme] .lsp-popover {
   border-color: var(--dsw-alias-brand-primary);
   background: color-mix(in srgb, var(--dsw-alias-brand-primary) 18%, var(--dsw-alias-bg-layer-1));
 }
+.lsp-port-address:active { transform: scaleX(1.06) scaleY(0.88); }
 .lsp-port-address:focus-visible {
   outline: 2px solid var(--dsw-alias-brand-primary);
   outline-offset: 1px;
+}
+/* 弹性果冻：复制成功时压扁、上弹、变成功色，再逐级衰减回原形。 */
+.lsp-port-address--copied {
+  border-color: var(--dsw-alias-state-success-primary);
+  background: color-mix(in srgb, var(--dsw-alias-state-success-primary) 16%, var(--dsw-alias-bg-layer-1));
+  animation: lsp-jelly 720ms cubic-bezier(0.22, 0.9, 0.3, 1) both;
+}
+.lsp-port-address--copied svg { color: var(--dsw-alias-state-success-primary); }
+@keyframes lsp-jelly {
+  0% { transform: scaleX(1.1) scaleY(0.84); }
+  24% { transform: translateY(-6px) scaleX(0.94) scaleY(1.1); }
+  44% { transform: translateY(0) scaleX(1.07) scaleY(0.92); }
+  60% { transform: translateY(-3px) scaleX(0.97) scaleY(1.04); }
+  74% { transform: translateY(0) scaleX(1.03) scaleY(0.97); }
+  88% { transform: translateY(-1px) scaleX(0.99) scaleY(1.015); }
+  100% { transform: none; }
 }
 .lsp-port-meta {
   display: flex;
@@ -5734,6 +6120,26 @@ body[data-ds-dark-theme] .lsp-popover {
   justify-content: flex-end;
   gap: 5px;
   margin-left: auto;
+}
+/* 液态融合：「停止」分裂成「确认停止 / 取消」，取消时弹性收回。 */
+.lsp-morph-item {
+  transform-origin: right center;
+  animation: lsp-morph-split 300ms cubic-bezier(0.22, 1.16, 0.36, 1) both;
+}
+.lsp-morph-item:nth-child(2) { animation-delay: 36ms; }
+.lsp-morph-back {
+  transform-origin: right center;
+  animation: lsp-morph-merge 300ms cubic-bezier(0.34, 1.5, 0.64, 1) both;
+}
+@keyframes lsp-morph-split {
+  0% { opacity: 0; transform: scaleX(0.18) scaleY(0.72); filter: blur(5px); }
+  55% { opacity: 1; transform: scaleX(1.08) scaleY(0.94); filter: blur(0.6px); }
+  100% { opacity: 1; transform: scale(1); filter: blur(0); }
+}
+@keyframes lsp-morph-merge {
+  0% { opacity: 0; transform: scaleX(1.3) scaleY(0.78); filter: blur(4px); }
+  60% { opacity: 1; transform: scaleX(0.95) scaleY(1.04); filter: blur(0); }
+  100% { opacity: 1; transform: scale(1); filter: blur(0); }
 }
 .lsp-mono {
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
@@ -5820,6 +6226,41 @@ body[data-ds-dark-theme] .lsp-popover {
   .lsp-port-row { animation: none; }
   .lsp-popover { animation: none; }
   .lsp-chevron, .lsp-group-chevron { transition: none; }
+  .lsp-project::before,
+  .lsp-beam::before,
+  .lsp-band,
+  .lsp-band::after,
+  .lsp-port-address--copied,
+  .lsp-morph-item,
+  .lsp-morph-back,
+  .lsp-branch-popover,
+  .lsp-deployments[data-expanded='true'] .lsp-deployments-body,
+  .lsp-deployments[data-expanded='true'] .lsp-section-heading,
+  .lsp-deployments[data-expanded='true'] .lsp-section-actions,
+  .lsp-ports[data-expanded='true'] .lsp-ports-body,
+  .lsp-ports[data-expanded='true'] .lsp-ports-titleline,
+  .lsp-ports[data-expanded='true'] .lsp-ports-toolbar,
+  .lsp-ports[data-expanded='true'] .lsp-ports-alert,
+  .lsp-ports[data-expanded='true'] .lsp-ports-foot,
+  .lsp-deployments[data-expanded='false'] .lsp-section-toggle,
+  .lsp-ports[data-expanded='false'] .lsp-section-toggle { animation: none !important; }
+  .lsp-popover.lsp-popover--morph,
+  .lsp-popover-morph-inner,
+  .lsp-popover-morph-content,
+  .lsp-port-address,
+  .lsp-toggle,
+  .lsp-seg-btn,
+  .lsp-stat--button,
+  .lsp-panel-trigger,
+  .lsp-panel-trigger svg,
+  .lsp-deployments,
+  .lsp-ports { transition: none !important; }
+  .lsp-chevron { translate: none !important; scale: none !important; }
+  .lsp-port-address:active,
+  .lsp-toggle:active,
+  .lsp-seg-btn:active,
+  .lsp-stat--button:active,
+  .lsp-panel-trigger:active { transform: none; }
 }
 `
 
