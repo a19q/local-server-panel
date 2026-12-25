@@ -77,6 +77,19 @@ export function isGitHubDotCom(host) {
   return normalizeHost(host) === 'github.com'
 }
 
+/**
+ * True when a host identifies GitLab.com or a conventional self-managed GitLab
+ * hostname. Self-managed instances commonly use `gitlab.<domain>`; matching a
+ * hostname label avoids treating unrelated hosts such as `notgitlab.example`
+ * as GitLab.
+ */
+export function isGitLabHost(host) {
+  const canonical = normalizeHost(host)
+  if (!canonical) return false
+  const hostname = new URL(`https://${canonical}`).hostname.toLowerCase()
+  return hostname.split('.').includes('gitlab')
+}
+
 /** API base URL for a canonical host. */
 export function apiBaseForHost(host) {
   const canonical = normalizeHost(host)
@@ -85,6 +98,7 @@ export function apiBaseForHost(host) {
   const parsed = new URL(`https://${canonical}`)
   const hostname = parsed.hostname.toLowerCase()
   const port = parsed.port
+  if (isGitLabHost(canonical)) return `https://${canonical}/api/v4`
   if (!port && hostname === 'github.com') return 'https://api.github.com'
   // GitHub Enterprise Cloud with data residency (`acme.ghe.com`).
   if (!port && hostname.endsWith('.ghe.com')) return `https://api.${hostname}`

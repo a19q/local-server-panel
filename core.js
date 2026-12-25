@@ -11,7 +11,13 @@ import path from 'node:path'
 import os from 'node:os'
 import { execFile } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
-import { apiBaseForHost, normalizeHost, redact, webBaseForHost } from './credentials.js'
+import {
+  apiBaseForHost,
+  isGitLabHost,
+  normalizeHost,
+  redact,
+  webBaseForHost,
+} from './credentials.js'
 import { recordOperation, withOperationProject } from './operations.js'
 
 const GITHUB_TIMEOUT_MS = 15_000
@@ -458,7 +464,7 @@ function labelValue(labels, key) {
   if (!labels) return null
   if (typeof labels === 'object') return typeof labels[key] === 'string' ? labels[key] : null
   const escaped = key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-  const match = String(labels).match(new RegExp(`${escaped}=([^,]*)`))
+  const match = String(labels).match(new RegExp(`(?:^|,)${escaped}=([^,]*)`))
   return match ? match[1] : null
 }
 
@@ -841,22 +847,76 @@ function isMissingCommand(result) {
   )
 }
 
+// 只读取运行容器绑定的不可变镜像 ID。镜像名可能已被重新构建或拉取覆盖。
+async function inspectImage(dir, container) {
+  let id = labelValue(container?.Labels, 'com.docker.compose.image')
+  if (!id && /^[a-f0-9]{12,64}$/i.test(container?.ID || '')) {
+    const result = await run(
+      'docker',
+      ['container', 'inspect', '--format', '{{.Image}}', container.ID],
+      { cwd: dir, timeout: 5000 },
+    )
+    if (result.ok) id = result.stdout.trim()
+  }
+  if (!/^sha256:[a-f0-9]{64}$/i.test(id || '')) return {}
+  // 不读取完整镜像配置，避免将环境变量或其他私有标签带入快照。
+  const format =
+    '{"created":{{json .Created}}{{with .Config.Labels}},"revision":{{json (index . "org.opencontainers.image.revision")}},"source":{{json (index . "org.opencontainers.image.source")}},"version":{{json (index . "org.opencontainers.image.version")}}{{end}}}'
+  const result = await run('docker', ['image', 'inspect', '--format', format, id], {
+    cwd: dir,
+    timeout: 5000,
+  })
+  if (!result.ok) return {}
+  try {
+    const data = JSON.parse(result.stdout)
+    return data && typeof data === 'object' ? data : {}
+  } catch {
+    return {}
+  }
+}
+
+function localBuild(dir, spec) {
+  const context = typeof spec?.build === 'string' ? spec.build : spec?.build?.context
+  if (!context || typeof context !== 'string' || !path.isAbsolute(context)) return false
+  const relative = path.relative(dir, context)
+  return relative !== '..' && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative)
+}
+
+// 使用检出时间而非提交的作者时间；历史已过期时不能采用 Git 返回的最早提交。
+async function inferImageCommit(dir, created) {
+  const time = Date.parse(created)
+  if (!Number.isFinite(time) || time > Date.now()) return null
+  const result = await runGit(dir, [
+    'reflog',
+    'show',
+    '-64',
+    '--date=unix',
+    '--format=%H%x09%gD%x09%gs',
+    `HEAD@{${new Date(time).toISOString()}}`,
+  ])
+  if (!result.ok) return null
+  const lines = result.stdout.split(/\r?\n/)
+  const match = /^([a-f0-9]{40})\tHEAD@\{(\d+)\}\t/.exec(lines[0])
+  if (!match || Number(match[2]) * 1000 > time) return null
+  const checkout = lines.find(line => line.includes('\tcheckout: moving from '))
+  const branch = normalizeBranchName(checkout?.match(/ to (\S+)$/)?.[1])
+  return {
+    commit: match[1],
+    source: 'reflog',
+    branch: branch && !/^[a-f0-9]{7,40}$/i.test(branch) ? branch : null,
+  }
+}
+
 async function inspectCompose(dir, project) {
   const composePath = findComposeFile(dir)
   if (!composePath) {
-    const running = emptyRunning()
-    // Do not report a silent "unknown": no Compose file is a fact worth
-    // surfacing, and the searched locations explain how to fix it.
-    running.error = {
-      code: 'compose_missing',
-      message: 'No Compose file found in the project root, docker/, deploy/, or deployment/',
-    }
+    // Compose 是可选配置，面板还会从端口快照发现本机进程和独立容器。
     return {
       composeFile: null,
       composePath: null,
       dockerAvailable: null,
       services: [],
-      running,
+      running: emptyRunning(),
     }
   }
 
@@ -944,6 +1004,7 @@ async function inspectCompose(dir, project) {
     const addresses = serviceAddresses(ports)
     services.push({
       name: service.name,
+      source: 'compose',
       image,
       imageTag: imageTag(image),
       imageVersion: labelValue(container?.Labels, 'org.opencontainers.image.version'),
@@ -978,6 +1039,7 @@ async function inspectCompose(dir, project) {
     const addresses = serviceAddresses(ports)
     services.push({
       name,
+      source: 'compose',
       image,
       imageTag: imageTag(image),
       imageVersion: labelValue(container?.Labels, 'org.opencontainers.image.version'),
@@ -1041,8 +1103,14 @@ async function inspectCompose(dir, project) {
   const runningCount = considered.filter(service => service.state === 'running').length
   const failed = services.filter(service => service.failed).length
   const total = considered.length
+  const active = longRunning.filter(service => service.state === 'running')
+  const buildsHere = service => localBuild(dir, configuredServices?.[service.name])
   const primary =
+    active.find(service => imageSourceMatches(service.imageSource, project.repoUrl)) ||
+    active.find(buildsHere) ||
+    active.find(service => imageLooksLikeRepo(service, project)) ||
     longRunning.find(service => imageSourceMatches(service.imageSource, project.repoUrl)) ||
+    longRunning.find(buildsHere) ||
     longRunning.find(service => imageLooksLikeRepo(service, project)) ||
     longRunning.find(service =>
       service.ports.some(port => [80, 8080, 8000, 3000, 5000, 5173, 9000].includes(port.target)),
@@ -1051,6 +1119,39 @@ async function inspectCompose(dir, project) {
     longRunning.find(service => service.state === 'running') ||
     longRunning[0] ||
     null
+  let deployment = null
+  if (active.length || !psResult.ok) {
+    // 只从同一个主服务取版本、提交和时间，不能混用数据库等依赖的镜像信息。
+    deployment = {}
+    if (primary?.state === 'running') {
+      const container = pickContainer(containerGroups.get(primary.name))
+      const info = await inspectImage(dir, container)
+      const source = info.source || primary.imageSource
+      const matches = imageSourceMatches(source, project.repoUrl)
+      const local = buildsHere(primary)
+      if (
+        (!source || matches) &&
+        (matches ||
+          local ||
+          imageLooksLikeRepo(primary, project) ||
+          longRunning.length === 1 ||
+          primary.dependsOn.length)
+      ) {
+        const revision =
+          info.revision || labelValue(container?.Labels, 'org.opencontainers.image.revision')
+        deployment = {
+          service: primary.name,
+          revision:
+            typeof revision === 'string' && /^[a-f0-9]{7,40}$/i.test(revision)
+              ? revision.toLowerCase()
+              : null,
+          version: info.version || primary.imageVersion,
+          tag: primary.imageTag,
+          created: local && typeof info.created === 'string' ? info.created : null,
+        }
+      }
+    }
+  }
   const dependencyServices = []
   for (const dependency of primary?.dependsOn || []) {
     const service = services.find(item => item.name === dependency.name && item.kind !== 'init')
@@ -1087,6 +1188,7 @@ async function inspectCompose(dir, project) {
     composeFile: path.basename(composePath),
     composePath,
     dockerAvailable,
+    deployment,
     services,
     running: {
       state,
@@ -1106,40 +1208,8 @@ async function inspectCompose(dir, project) {
   }
 }
 
-function chooseVersion(git, compose, project) {
-  const longRunning = (compose.services || []).filter(
-    service => service.kind !== 'init' && service.state === 'running',
-  )
-  const candidates = []
-  for (const service of longRunning) {
-    const version = service.imageVersion
-    if (!version || !parseSemver(version)) continue
-    candidates.push({
-      version,
-      service: service.name,
-      serviceInfo: service,
-      source: 'docker-label',
-      matchesRepo: imageSourceMatches(service.imageSource, project.repoUrl),
-    })
-  }
-  if (candidates.length === 0 && longRunning.length === 1) {
-    const service = longRunning[0]
-    if (service.imageTag && parseSemver(service.imageTag)) {
-      candidates.push({
-        version: service.imageTag,
-        service: service.name,
-        serviceInfo: service,
-        source: 'docker-tag',
-        matchesRepo: false,
-      })
-    }
-  }
-  candidates.sort((left, right) => compareSemver(right.version, left.version))
-  const docker =
-    candidates.find(candidate => candidate.matchesRepo) ||
-    candidates.find(candidate => imageLooksLikeRepo(candidate.serviceInfo, project)) ||
-    (longRunning.length === 1 ? candidates[0] : null) ||
-    null
+function chooseVersion(git, compose) {
+  const docker = compose.deployment
 
   const gitVersion = git.exactTag || git.describeTag || git.commitShort || null
   const packageVersion = git.packageVersion || null
@@ -1147,9 +1217,16 @@ function chooseVersion(git, compose, project) {
   let versionSource = null
   let versionService = null
   if (docker) {
-    version = docker.version
-    versionSource = docker.source
-    versionService = docker.service
+    versionService = docker.service || null
+    if (parseSemver(docker.version)) {
+      version = docker.version
+      versionSource = 'docker-label'
+    } else if (parseSemver(docker.tag)) {
+      version = docker.tag
+      versionSource = 'docker-tag'
+    } else {
+      versionSource = 'docker'
+    }
   } else if (gitVersion) {
     version = gitVersion
     versionSource = git.exactTag ? 'git-tag' : git.describeTag ? 'git-describe' : 'commit'
@@ -1247,8 +1324,14 @@ export async function inspectLocal(project) {
     inspectGit(localPath, project.repoUrl),
     inspectCompose(localPath, project),
   ])
-  const version = chooseVersion(git, compose, project)
+  const version = chooseVersion(git, compose)
   const local = { exists: true, ...git, ...version }
+  const image = compose.deployment
+  if (image) {
+    local.imageRevision = image.revision || null
+    local.imageCommit = commitFromVersion(image.version) || commitFromVersion(image.tag)
+    local.imageCreated = git.remoteMatches ? image.created || null : null
+  }
   const errors = []
   if (!git.isGit && git.error) errors.push({ scope: 'git', ...git.error })
   if (compose.running.error) errors.push({ scope: 'compose', ...compose.running.error })
@@ -1256,7 +1339,7 @@ export async function inspectLocal(project) {
 }
 
 /**
- * Perform one GitHub API request.
+ * Perform one GitHub-compatible API request.
  *
  * `token` is optional and is only ever placed in the Authorization header for
  * the URL the caller derived from the token's own host. Redirects are refused
@@ -1352,14 +1435,119 @@ async function githubJson(url, token = null, credential = null) {
   }
 }
 
-/** Check a token against `/rate_limit`, which does not consume API quota. */
+/**
+ * Perform one GitLab API request.
+ *
+ * GitLab authenticates with `PRIVATE-TOKEN` and, unlike GitHub, answers 404
+ * both for a missing resource and for one the token cannot see. Callers that
+ * can interpret 404 themselves pass `allowNotFound`.
+ */
+async function gitlabRequest(url, token, credential = null, options = null) {
+  const allowNotFound = options?.allowNotFound === true
+  const headers = {
+    Accept: 'application/json',
+    'User-Agent': 'DSH-Deployment-Manager/1.0',
+  }
+  if (token) headers['PRIVATE-TOKEN'] = token
+  const startedAt = Date.now()
+  const traceUrl = redact(url, [token])
+  const operationCredential = credential
+    ? {
+        host: typeof credential.host === 'string' ? credential.host : null,
+        source: typeof credential.source === 'string' ? credential.source : 'credential',
+        ...(typeof credential.name === 'string' && credential.name
+          ? { name: credential.name }
+          : {}),
+      }
+    : null
+  let response
+  try {
+    response = await fetch(url, {
+      headers,
+      redirect: 'manual',
+      signal: AbortSignal.timeout(GITHUB_TIMEOUT_MS),
+    })
+  } catch (error) {
+    const detail = redact(String(error?.message ?? error), [token])
+    recordOperation({
+      at: startedAt,
+      kind: 'gitlab',
+      method: 'GET',
+      url: traceUrl,
+      status: null,
+      durationMs: Date.now() - startedAt,
+      error: detail,
+      credential: operationCredential,
+    })
+    throw new DeploymentError('gitlab_network', 'GitLab API request failed', detail)
+  }
+  recordOperation({
+    at: startedAt,
+    kind: 'gitlab',
+    method: 'GET',
+    url: traceUrl,
+    status: response.status,
+    durationMs: Date.now() - startedAt,
+    error: null,
+    credential: operationCredential,
+  })
+  if (response.status >= 300 && response.status < 400) {
+    throw new DeploymentError(
+      'gitlab_redirect',
+      'GitLab API returned a redirect; the request was not followed to protect the token',
+    )
+  }
+  if (response.status === 404) {
+    if (allowNotFound) return { status: 404, notFound: true }
+    throw new DeploymentError('gitlab_not_found', 'GitLab project not found or inaccessible')
+  }
+  if (response.status === 401) {
+    throw new DeploymentError('gitlab_auth', 'GitLab API token is invalid or expired')
+  }
+  if (response.status === 403) {
+    throw new DeploymentError('gitlab_forbidden', 'GitLab API refused the request')
+  }
+  if (!response.ok) {
+    throw new DeploymentError('gitlab_error', `GitLab API responded with ${response.status}`)
+  }
+  try {
+    return { status: response.status, data: await response.json() }
+  } catch (error) {
+    throw new DeploymentError(
+      'gitlab_bad_response',
+      'GitLab API returned invalid JSON',
+      redact(String(error?.message ?? error), [token]),
+    )
+  }
+}
+
+/** API project path for a parsed repository; the full namespace is encoded. */
+function gitlabProjectBase(repo) {
+  const path = encodeURIComponent(`${repo.owner}/${repo.repo}`)
+  return `${apiBaseForHost(repo.host)}/projects/${path}`
+}
+
+/** Check a token against the provider's credential-validation endpoint. */
 export async function testCredentialToken(host, token, source = 'credential') {
   const canonical = normalizeHost(host)
+  if (!canonical) {
+    throw new DeploymentError('invalid_host', 'Enter a valid HTTPS host name without a path')
+  }
+  if (isGitLabHost(canonical)) {
+    await gitlabRequest(`https://${canonical}/api/v4/user`, token, {
+      host: canonical,
+      source,
+    })
+    return { host: canonical, valid: true, rateLimit: null }
+  }
   const apiBase = apiBaseForHost(canonical)
-  if (!canonical || !apiBase) {
+  if (!apiBase) {
     throw new DeploymentError('invalid_host', 'Enter a valid HTTPS host name without a path')
   }
   const response = await githubJson(`${apiBase}/rate_limit`, token, { host: canonical, source })
+  if (response.notFound) {
+    throw new DeploymentError('github_not_found', 'GitHub API validation endpoint was not found')
+  }
   const core = response?.data?.resources?.core ?? response?.data?.rate ?? {}
   return {
     host: canonical,
@@ -1398,11 +1586,17 @@ export async function fetchBranchesInfo(project, token = null, credential = null
   if (!repo) throw new DeploymentError('invalid_repo', 'Invalid GitHub repository URL')
   const apiBase = apiBaseForHost(repo.host)
   if (!apiBase) throw new DeploymentError('invalid_repo', 'Invalid GitHub host')
-  const response = await githubJson(
-    `${apiBase}/repos/${encodeURIComponent(repo.owner)}/${encodeURIComponent(repo.repo)}/branches?per_page=100`,
-    token,
-    credential,
-  )
+  const gitlab = isGitLabHost(repo.host)
+  const repoPath = `${encodeURIComponent(repo.owner)}/${encodeURIComponent(repo.repo)}`
+  const githubUrl = `${apiBase}/repos/${repoPath}/branches?per_page=100`
+  const response = gitlab
+    ? await gitlabRequest(
+        `${gitlabProjectBase(repo)}/repository/branches?per_page=100`,
+        token,
+        credential,
+        { allowNotFound: true },
+      )
+    : await githubJson(githubUrl, token, credential)
   if (response.notFound) return { branches: [], truncated: false, notFound: true }
   const list = Array.isArray(response.data) ? response.data : []
   return {
@@ -1419,27 +1613,35 @@ export async function fetchTagsInfo(project, token = null, credential = null) {
   if (!repo) throw new DeploymentError('invalid_repo', 'Invalid GitHub repository URL')
   const apiBase = apiBaseForHost(repo.host)
   if (!apiBase) throw new DeploymentError('invalid_repo', 'Invalid GitHub host')
-  const response = await githubJson(
-    `${apiBase}/repos/${encodeURIComponent(repo.owner)}/${encodeURIComponent(repo.repo)}/tags?per_page=100`,
-    token,
-    credential,
-  )
+  const gitlab = isGitLabHost(repo.host)
+  const repoPath = `${encodeURIComponent(repo.owner)}/${encodeURIComponent(repo.repo)}`
+  const githubUrl = `${apiBase}/repos/${repoPath}/tags?per_page=100`
+  const response = gitlab
+    ? await gitlabRequest(
+        `${gitlabProjectBase(repo)}/repository/tags?per_page=100`,
+        token,
+        credential,
+        { allowNotFound: true },
+      )
+    : await githubJson(githubUrl, token, credential)
   if (response.notFound) return { tags: [], notFound: true }
   const list = Array.isArray(response.data) ? response.data : []
   return {
     tags: list
-      .map(entry => ({
-        name: typeof entry?.name === 'string' ? entry.name : '',
-        sha: typeof entry?.commit?.sha === 'string' ? entry.commit.sha : '',
-      }))
+      .map(entry => {
+        const name = typeof entry?.name === 'string' ? entry.name : ''
+        // GitLab tags expose the commit SHA as `commit.id`.
+        const sha = gitlab ? entry?.commit?.id : entry?.commit?.sha
+        return { name, sha: typeof sha === 'string' ? sha : '' }
+      })
       .filter(entry => entry.name && entry.sha),
   }
 }
 
 /**
- * Read the latest release/tag from GitHub, plus the HEAD of the selected
- * baseline branch. Without a baseline no commit request is made: the release
- * axis does not need one, and the commit axis is disabled.
+ * Read the latest release/tag from the remote service, plus the HEAD of the
+ * selected baseline branch. Without a baseline no commit request is made: the
+ * release axis does not need one, and the commit axis is disabled.
  */
 export async function fetchLatestInfo(
   project,
@@ -1449,17 +1651,27 @@ export async function fetchLatestInfo(
   if (!repo) throw new DeploymentError('invalid_repo', 'Invalid GitHub repository URL')
   const apiBase = apiBaseForHost(repo.host)
   if (!apiBase) throw new DeploymentError('invalid_repo', 'Invalid GitHub host')
-  const base = `${apiBase}/repos/${encodeURIComponent(repo.owner)}/${encodeURIComponent(repo.repo)}`
+  const gitlab = isGitLabHost(repo.host)
+  const base = gitlab
+    ? gitlabProjectBase(repo)
+    : `${apiBase}/repos/${encodeURIComponent(repo.owner)}/${encodeURIComponent(repo.repo)}`
+  const request = (url, options) =>
+    gitlab ? gitlabRequest(url, token, credential, options) : githubJson(url, token, credential)
+  // GitLab has no "latest release" endpoint, and its releases carry no
+  // `published_at`; the tag name and `released_at` are all the axes need.
+  const releaseUrl = gitlab ? `${base}/releases?per_page=1` : `${base}/releases/latest`
+  const tagsUrl = gitlab ? `${base}/repository/tags?per_page=100` : `${base}/tags?per_page=100`
   const result = emptyLatest()
   result.baseline = baseline || null
 
   const [releaseSettled, commitsSettled] = await Promise.allSettled([
-    githubJson(`${base}/releases/latest`, token, credential),
+    request(releaseUrl, { allowNotFound: true }),
     baseline
-      ? githubJson(
-          `${base}/commits?per_page=1&sha=${encodeURIComponent(baseline)}`,
-          token,
-          credential,
+      ? request(
+          gitlab
+            ? `${base}/repository/branches/${encodeURIComponent(baseline)}`
+            : `${base}/commits?per_page=1&sha=${encodeURIComponent(baseline)}`,
+          { allowNotFound: true },
         )
       : Promise.resolve(null),
   ])
@@ -1470,7 +1682,13 @@ export async function fetchLatestInfo(
   if (releaseSettled.status === 'fulfilled') {
     const value = releaseSettled.value
     if (value && value.notFound) releaseNotFound = true
-    else if (value && value.data) release = value.data
+    else if (value && value.data) {
+      // GitLab lists releases newest-first, so the first entry is the latest.
+      // An empty list is a real "no releases" answer and must still fall
+      // through to the tag lookup below.
+      if (gitlab) release = Array.isArray(value.data) ? (value.data[0] ?? null) : null
+      else release = value.data
+    }
   } else {
     versionError = errorInfo(releaseSettled.reason)
   }
@@ -1478,7 +1696,7 @@ export async function fetchLatestInfo(
   let tagsNotFound = false
   if (!release && !versionError) {
     try {
-      const tags = await githubJson(`${base}/tags?per_page=100`, token, credential)
+      const tags = await request(tagsUrl, { allowNotFound: true })
       if (tags && tags.notFound) tagsNotFound = true
       const list = Array.isArray(tags?.data) ? tags.data : []
       const tag = pickBestTag(list.map(entry => entry?.name).filter(Boolean))
@@ -1486,7 +1704,9 @@ export async function fetchLatestInfo(
         result.kind = 'tag'
         result.version = tag
         result.name = tag
-        result.url = `${repo.url}/releases/tag/${encodeURIComponent(tag)}`
+        result.url = gitlab
+          ? `${repo.url}/-/tags/${encodeURIComponent(tag)}`
+          : `${repo.url}/releases/tag/${encodeURIComponent(tag)}`
       }
     } catch (error) {
       versionError = errorInfo(error)
@@ -1497,13 +1717,16 @@ export async function fetchLatestInfo(
     result.kind = 'release'
     result.version = typeof release.tag_name === 'string' ? release.tag_name : null
     result.name = typeof release.name === 'string' ? release.name : result.version
-    result.url =
-      typeof release.html_url === 'string'
-        ? release.html_url
-        : result.version
-          ? `${repo.url}/releases/tag/${encodeURIComponent(result.version)}`
-          : null
-    result.publishedAt = typeof release.published_at === 'string' ? release.published_at : null
+    let url = null
+    if (typeof release.html_url === 'string') url = release.html_url
+    else if (result.version) {
+      url = gitlab
+        ? `${repo.url}/-/releases/${encodeURIComponent(result.version)}`
+        : `${repo.url}/releases/tag/${encodeURIComponent(result.version)}`
+    }
+    result.url = url
+    const publishedAt = gitlab ? release.released_at : release.published_at
+    result.publishedAt = typeof publishedAt === 'string' ? publishedAt : null
   }
 
   let commitsNotFound = false
@@ -1511,23 +1734,27 @@ export async function fetchLatestInfo(
     result.commitError = errorInfo(commitsSettled.reason)
   } else {
     const value = commitsSettled.value
+    // GitLab returns the branch object directly; GitHub returns a list with
+    // the newest commit first.
+    const commit = gitlab ? value?.data : value?.data?.[0]
     if (value === null) {
       // No baseline configured; the commit axis is disabled.
     } else if (value && value.notFound) {
       commitsNotFound = true
-    } else if (value && Array.isArray(value.data) && value.data[0]) {
-      const commit = value.data[0]
-      if (typeof commit.sha === 'string') {
-        result.commit = commit.sha
-        result.commitShort = commit.sha.slice(0, 8)
+    } else if (commit && typeof commit === 'object') {
+      const sha = gitlab ? commit.commit?.id : commit.sha
+      if (typeof sha === 'string') {
+        result.commit = sha
+        result.commitShort = sha.slice(0, 8)
+        if (gitlab) result.commitUrl = `${repo.url}/-/commit/${sha}`
       }
       if (typeof commit.html_url === 'string') result.commitUrl = commit.html_url
-      if (typeof commit.commit?.message === 'string') {
-        result.commitMessage = commit.commit.message.split(/\r?\n/)[0].slice(0, 500)
+      const message = commit.commit?.message
+      if (typeof message === 'string') {
+        result.commitMessage = message.split(/\r?\n/)[0].slice(0, 500)
       }
-      if (typeof commit.commit?.committer?.date === 'string') {
-        result.commitDate = commit.commit.committer.date
-      }
+      const date = gitlab ? commit.commit?.committed_date : commit.commit?.committer?.date
+      if (typeof date === 'string') result.commitDate = date
     } else if (value && Array.isArray(value.data) && value.data.length === 0) {
       commitsNotFound = true
     }
@@ -1546,14 +1773,18 @@ export async function fetchLatestInfo(
     result.url = result.commitUrl
   }
   result.versionError = versionError
-  const repositoryNotFound = Boolean(
-    !baseline &&
-    !result.version &&
-    !result.commit &&
-    releaseNotFound &&
-    tagsNotFound &&
-    commitsNotFound,
-  )
+  // GitLab answers 404 for a project the token cannot see, so both list
+  // endpoints failing is the only signal available when a baseline is set.
+  const repositoryNotFound = gitlab
+    ? releaseNotFound && tagsNotFound
+    : Boolean(
+        !baseline &&
+        !result.version &&
+        !result.commit &&
+        releaseNotFound &&
+        tagsNotFound &&
+        commitsNotFound,
+      )
   // A missing baseline branch is a commit-axis problem, not a repository
   // failure; keep it in `commitError` instead of failing the whole check.
   const axisError =
@@ -1561,11 +1792,20 @@ export async function fetchLatestInfo(
     (result.commitError && result.commitError.code !== 'baseline_not_found'
       ? result.commitError
       : null)
-  result.error = result.version
-    ? null
-    : repositoryNotFound
-      ? { code: 'github_not_found', message: 'GitHub repository not found or inaccessible' }
-      : axisError
+  let error = null
+  if (!result.version) {
+    if (repositoryNotFound) {
+      error = {
+        code: gitlab ? 'gitlab_not_found' : 'github_not_found',
+        message: gitlab
+          ? 'GitLab project not found or inaccessible'
+          : 'GitHub repository not found or inaccessible',
+      }
+    } else {
+      error = axisError
+    }
+  }
+  result.error = error
   result.checkedAt = new Date().toISOString()
   return result
 }
@@ -1583,6 +1823,57 @@ export async function fetchCompareInfo(project, base, head, token = null, creden
     return { status: 'unknown', error: { code: 'invalid_repo', message: 'Invalid GitHub host' } }
   }
   try {
+    if (isGitLabHost(repo.host)) {
+      // GitLab has no ahead/behind fields; its compare endpoint returns the
+      // commit list for one direction. `straight=true` keeps the set
+      // difference (like GitHub's compare) instead of diffing from the merge
+      // base, so commits merged in from the baseline are not counted as ahead.
+      const projectBase = gitlabProjectBase(repo)
+      const compareUrl = (from, to) => {
+        const query = `straight=true&from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`
+        return `${projectBase}/repository/compare?${query}`
+      }
+      const notFound = () => ({
+        status: 'unknown',
+        error: {
+          code: 'compare_not_found',
+          message: 'GitLab could not compare the deployed commit with the baseline',
+        },
+      })
+      const forward = await gitlabRequest(compareUrl(base, head), token, credential, {
+        allowNotFound: true,
+      })
+      if (forward.notFound) return notFound()
+      const reverse = await gitlabRequest(compareUrl(head, base), token, credential, {
+        allowNotFound: true,
+      })
+      if (reverse.notFound) return notFound()
+      const aheadBy = Array.isArray(forward.data?.commits) ? forward.data.commits.length : null
+      const behindBy = Array.isArray(reverse.data?.commits) ? reverse.data.commits.length : null
+      // `compare_timeout` means GitLab gave up and returned a partial list;
+      // a partial count would misreport the gap, so report it as unknown.
+      if (forward.data?.compare_timeout || reverse.data?.compare_timeout) {
+        return {
+          status: 'unknown',
+          error: {
+            code: 'compare_timeout',
+            message: 'GitLab could not compare the deployed commit with the baseline in time',
+          },
+        }
+      }
+      let status = 'unknown'
+      if (aheadBy === 0 && behindBy === 0) status = 'identical'
+      else if (aheadBy > 0 && behindBy > 0) status = 'diverged'
+      else if (aheadBy > 0) status = 'ahead'
+      else if (behindBy > 0) status = 'behind'
+      return {
+        status,
+        aheadBy,
+        behindBy,
+        totalCommits: aheadBy === null || behindBy === null ? null : aheadBy + behindBy,
+        htmlUrl: `${repo.url}/-/compare/${encodeURIComponent(base)}...${encodeURIComponent(head)}`,
+      }
+    }
     const response = await githubJson(
       `${apiBase}/repos/${encodeURIComponent(repo.owner)}/${encodeURIComponent(repo.repo)}/compare/${base}...${head}`,
       token,
@@ -1695,6 +1986,7 @@ export function evaluateUpdate(local, latest, compare, deployed, baseline = null
     deployedCommit,
     deployedCommitShort,
     deployedCommitSource: deployed?.source ?? null,
+    deployedBranch: deployed?.branch ?? null,
     deployedTag: deployed?.tag ?? null,
     deployedUnresolved: Boolean(deployed?.unresolved),
     baselineCommit,
@@ -2015,24 +2307,30 @@ export class ProjectStore {
     const version = typeof local.version === 'string' ? local.version.trim() : ''
     const source = local.versionSource
 
-    if (source === 'docker-label' || source === 'docker-tag') {
-      if (!version) return null
-      const embedded = commitFromVersion(version)
+    if (source === 'docker' || source === 'docker-label' || source === 'docker-tag') {
+      if (local.imageRevision) return { commit: local.imageRevision, source: 'docker-revision' }
+      const embedded = local.imageCommit || commitFromVersion(version)
       if (embedded) return { commit: embedded, source: 'version', tag: null }
-      try {
-        const result = await this.fetchTags(project, force, token, credential)
-        const match = matchTagCommit(result.tags, version)
-        if (match) return { commit: match.sha, source: 'tag', tag: match.name }
-        return { commit: null, source: 'tag', tag: null, unresolved: true }
-      } catch (error) {
-        return {
-          commit: null,
-          source: 'tag',
-          tag: null,
-          unresolved: true,
-          error: errorInfo(error),
+      const unknown = {
+        commit: null,
+        source: version ? 'tag' : 'docker',
+        tag: null,
+        unresolved: true,
+      }
+      if (version) {
+        try {
+          const result = await this.fetchTags(project, force, token, credential)
+          const match = matchTagCommit(result.tags, version)
+          if (match) return { commit: match.sha, source: 'tag', tag: match.name }
+        } catch (error) {
+          unknown.error = errorInfo(error)
         }
       }
+      if (local.imageCreated) {
+        const inferred = await inferImageCommit(project.localPath, local.imageCreated)
+        if (inferred) return inferred
+      }
+      return unknown
     }
 
     if (local.commit) {
